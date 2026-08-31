@@ -114,6 +114,13 @@ export function createApp({ registry, store, config }: Deps): Hono {
   app.get("/frame/:artifactId/*", async (c) => {
     const artifact = registry.getArtifact(c.req.param("artifactId"));
     if (!artifact || artifact.kind !== "static-folder") return c.text("not found", 404);
+    // The shell deliberately omits allow-same-origin, so its frame has the opaque
+    // `null` origin. Let that frame read its own folder without opening shelf APIs
+    // or credentials to ordinary web origins.
+    if (c.req.header("Origin") === "null") {
+      c.header("Access-Control-Allow-Origin", "null");
+      c.header("Vary", "Origin");
+    }
     const rel = decodeURIComponent(c.req.path.split("/").slice(3).join("/"));
     const entry = store.statFolderPath(artifact.id, rel === "" ? "." : rel);
     if (!entry) return c.text("not found", 404);

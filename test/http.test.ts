@@ -9,7 +9,7 @@ function setup() {
   const deps = makeDeps();
   const app = createApp(deps);
   const get = (p: string, method = "GET") => app.request(p, { method });
-  return { ...deps, get };
+  return { ...deps, app, get };
 }
 
 test("gallery, shell, frame, raw, api", async () => {
@@ -219,6 +219,28 @@ test("static folder serving with traversal protection", async () => {
 
   const evil = await get(`/frame/${ing.id}/..%2f..%2fregistry.sqlite`);
   assert.equal(evil.status, 404);
+  cleanup();
+});
+
+test("sandboxed folder apps can fetch their own files without becoming same-origin", async () => {
+  const { store, registry, app, get, dataDir, cleanup } = setup();
+  const site = path.join(dataDir, "app");
+  fs.mkdirSync(site);
+  fs.writeFileSync(path.join(site, "index.html"), '<script>fetch("data.json?raw")</script>');
+  fs.writeFileSync(path.join(site, "data.json"), '{"ok":true}');
+  const ing = store.ingest({ type: "folder", path: site });
+  registry.publish({ ingested: ing, title: "Fetch App", sourceType: "folder" });
+
+  const response = await app.request(`/frame/${ing.id}/data.json?raw`, { headers: { Origin: "null" } });
+  assert.equal(response.headers.get("access-control-allow-origin"), "null");
+  assert.equal(response.headers.get("vary"), "Origin");
+  assert.deepEqual(await response.json(), { ok: true });
+
+  const external = await app.request(`/frame/${ing.id}/data.json?raw`, { headers: { Origin: "https://example.com" } });
+  assert.equal(external.headers.get("access-control-allow-origin"), null);
+  const api = await app.request("/api/publications", { headers: { Origin: "null" } });
+  assert.equal(api.headers.get("access-control-allow-origin"), null);
+  assert.doesNotMatch(await (await get("/p/fetch-app")).text(), /allow-same-origin/);
   cleanup();
 });
 

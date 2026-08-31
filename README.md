@@ -109,6 +109,8 @@ Path and folder sources serve **live** by default — the shelf reads straight f
 
 HTML files and static folders run inline and same-shelf JavaScript by default inside a sandboxed iframe (without `allow-same-origin`). Set `stripScripts` to `true` to block scripts server-wide with CSP plus the iframe sandbox, or publish one artifact with `renderer.options.allowScripts: false`. Markdown and the other rendered formats stay script-blocked; Mermaid uses nonce-gated scripts.
 
+Static-folder responses allow credential-free reads from the iframe's opaque `null` origin, so apps can `fetch()` their own files while the frame stays isolated. Other web origins and shelf APIs do not receive CORS access.
+
 The server binds `127.0.0.1` unless you opt into `0.0.0.0`, and there is no auth — only expose it to networks you trust (a Tailscale tailnet qualifies; the open internet does not). Restrict path publishing with `SERVE_MCP_ALLOWED_ROOTS=/path/a:/path/b`.
 
 ### Folder navigation
