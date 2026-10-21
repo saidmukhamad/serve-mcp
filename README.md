@@ -117,6 +117,8 @@ The server binds `127.0.0.1` unless you opt into `0.0.0.0`, and there is no auth
 
 Folders behave like a classic file server: each directory serves its own `index.html` / `index.md` / `README.md` (or pass `entrypoint`), `dir` redirects to `dir/` so relative and `../` links resolve, and directories without an index get a browsable listing with a `../` entry. In-folder Markdown/CSV/JSON render on the fly, and any file is downloadable with `?raw`.
 
+The preview follows navigation at runtime: ordinary page links, app hash routes, `pushState` / `replaceState`, and Back/Forward update the outer URL and path field. Refresh and Copy URL retain the displayed location; no generated permalink page is needed for each app route.
+
 The preview header uses a compact revision selector, with the newest revisions first. For folders, edit the **Path** field and press Enter (or Go) to open another file. Paths, query strings and anchors survive revision changes; **Copy URL** copies the current deep link. Description, provenance and Raw are in the header’s details menu.
 
 ### Provenance capture

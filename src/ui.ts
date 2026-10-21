@@ -241,9 +241,9 @@ export function shellPage(
   const suffix = (opts.subpath !== undefined ? `/f/${opts.subpath}` : "") + (opts.search ?? "");
   const frameSrc = `/frame/${artifact.id}${folder ? `/${opts.subpath ?? ""}` : ""}${opts.search ?? ""}`;
   const revisionOptions = [
-    `<option value="${escapeHtml(publicationPath + suffix)}"${!opts.isRevision ? " selected" : ""}>Latest · r${pub.revisions.length}</option>`,
+    `<option data-base="${escapeHtml(publicationPath)}" value="${escapeHtml(publicationPath + suffix)}"${!opts.isRevision ? " selected" : ""}>Latest · r${pub.revisions.length}</option>`,
     ...pub.revisions.map((id, i) =>
-      `<option value="${escapeHtml(revisionPath(id) + suffix)}"${opts.isRevision && id === artifact.id ? " selected" : ""}>r${i + 1}</option>`
+      `<option data-base="${escapeHtml(revisionPath(id))}" value="${escapeHtml(revisionPath(id) + suffix)}"${opts.isRevision && id === artifact.id ? " selected" : ""}>r${i + 1}</option>`
     ).reverse(),
   ].join("");
   const info = [
@@ -273,12 +273,30 @@ export function shellPage(
     const frame = document.querySelector('iframe.preview');
     const route = document.getElementById('route');
     const pathInput = document.getElementById('folder-path');
+    let currentPath = pathInput?.value ?? '';
+    const frameUrl = new URL(frame.src, location.href);
+    const framePrefix = frameUrl.pathname.split('/').slice(0, 3).join('/') + '/';
+    // The sandbox has an opaque origin: validate the sending window and the
+    // artifact's URL namespace rather than trusting an origin of "null".
+    window.addEventListener('message', (event) => {
+      if (!route || event.source !== frame.contentWindow || event.data?.type !== 'serve-mcp:location' || typeof event.data.href !== 'string') return;
+      let url;
+      try { url = new URL(event.data.href); } catch { return; }
+      if (url.origin !== location.origin || !url.pathname.startsWith(framePrefix)) return;
+      const path = '/' + url.pathname.slice(framePrefix.length) + url.search + url.hash;
+      const href = route.dataset.base + '/f' + path;
+      if (new URL(href, location.origin).href !== location.href) history.replaceState(history.state, '', href);
+      pathInput.value = path;
+      currentPath = path;
+    });
     if (location.hash) {
       frame.src += location.hash;
       if (pathInput) pathInput.value += location.hash;
+      currentPath = pathInput?.value ?? '';
     }
     document.getElementById('revision')?.addEventListener('change', (event) => {
-      location.assign(event.target.value + location.hash);
+      const base = event.target.selectedOptions[0].dataset.base;
+      location.assign(base + (route ? '/f' + currentPath : location.search + location.hash));
     });
     route?.addEventListener('submit', (event) => {
       event.preventDefault();

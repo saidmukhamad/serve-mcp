@@ -4,6 +4,13 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-10-21
+
+### Fixed
+- Folder previews mirror runtime navigation (page links, app history, hash routes and Back/Forward) into the outer URL. Refresh, Copy URL and revision switching retain the displayed location without generated route pages.
+- Script-enabled directory listings navigate within their artifact, preserving pinned revisions.
+- Content responses enforce the sandbox through CSP even when a frame URL is opened directly.
+
 ## [0.0.10] - 2026-10-21
 
 ### Added

@@ -287,13 +287,13 @@ test("folder navigation: per-dir indexes, dir redirect, ../ listing links", asyn
   const listingHtml = await listing.text();
   assert.match(
     listingHtml,
-    /<a target="_top" href="\/p\/docs\/f\/">\.\.\//,
-    "listing ../ deep-links the top window so the address bar tracks position"
+    /<a href="\.\.\/">\.\.\//,
+    "listing ../ uses native frame navigation so pinned revisions are preserved"
   );
   assert.match(
     listingHtml,
-    /<a target="_top" href="\/p\/docs\/f\/assets\/chart\.csv">chart\.csv/,
-    "listing entries deep-link through the shell"
+    /<a href="chart\.csv">chart\.csv/,
+    "listing entries navigate within the current artifact"
   );
 
   const deep = await get(`/p/docs/f/assets/`);
@@ -385,7 +385,7 @@ test("preview controls navigate within the publication and copy the current deep
   const script = shell.match(/<script>([\s\S]*?)<\/script>/)![1]!;
   const handlers = new Map<string, (event: any) => unknown>();
   const element = (id: string) => ({ addEventListener: (event: string, fn: (event: any) => unknown) => handlers.set(`${id}:${event}`, fn) });
-  const input = { value: "/" };
+  const input = { value: "/docs/?q=one" };
   const frame = { src: `/frame/${ing.id}/` };
   const controls = {
     route: { ...element("route"), dataset: { base: `/p/controls/r/${ing.id}` } },
@@ -397,7 +397,7 @@ test("preview controls navigate within the publication and copy the current deep
   const location = { origin: "http://shelf.test", href: "http://shelf.test/p/controls/f/docs/?q=one#section", hash: "#section", assign: (url: string) => { assigned = url; } };
   runInNewContext(script, {
     document: { querySelector: () => frame, getElementById: (id: keyof typeof controls) => controls[id] },
-    location, URL, navigator: { clipboard: { writeText: async (url: string) => { copied = url; } } }, setTimeout: () => {},
+    window: { addEventListener() {} }, location, URL, navigator: { clipboard: { writeText: async (url: string) => { copied = url; } } }, setTimeout: () => {},
   });
   assert.equal(frame.src, `/frame/${ing.id}/#section`);
   input.value = "/docs/AGENT-LICENSE.html?mode=wide#terms";
@@ -406,7 +406,7 @@ test("preview controls navigate within the publication and copy the current deep
   input.value = "//other.test/file";
   handlers.get("route:submit")!({ preventDefault() {} });
   assert.equal(assigned, `/p/controls/r/${ing.id}/f/docs/AGENT-LICENSE.html?mode=wide#terms`, "external hosts are rejected");
-  handlers.get("revision:change")!({ target: { value: "/p/controls/f/docs/?q=one" } });
+  handlers.get("revision:change")!({ target: { selectedOptions: [{ dataset: { base: "/p/controls" } }] } });
   assert.equal(assigned, "/p/controls/f/docs/?q=one#section");
   await handlers.get("copy-url:click")!({ currentTarget: { textContent: "Copy URL" } });
   assert.equal(copied, location.href);

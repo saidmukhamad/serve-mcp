@@ -11,7 +11,7 @@ export const FRAME_CSP_SCRIPTS =
 
 /** Only the two mermaid script tags carry the nonce; injected scripts stay blocked. */
 export function mermaidCsp(nonce: string): string {
-  return `default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'nonce-${nonce}'`;
+  return `default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'nonce-${nonce}'; sandbox ${SANDBOX_BASE} allow-scripts`;
 }
 
 type RendererCarrier = Pick<Artifact, "kind" | "renderer">;
@@ -25,7 +25,8 @@ export function allowsScripts(artifact: RendererCarrier, config: ScriptConfig): 
 }
 
 export function cspFor(artifact: RendererCarrier, config: ScriptConfig): string {
-  return allowsScripts(artifact, config) ? FRAME_CSP_SCRIPTS : FRAME_CSP;
+  const policy = allowsScripts(artifact, config) ? FRAME_CSP_SCRIPTS : FRAME_CSP;
+  return `${policy}; sandbox ${sandboxFor(artifact, config)}`;
 }
 
 // Popups escape the sandbox so external links can open in a real tab

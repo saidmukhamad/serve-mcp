@@ -7,7 +7,6 @@ import { advertiseHost, baseUrlOf } from "./config.ts";
 import { isCgnat, resolveTailnetDnsName } from "./tailnet.ts";
 import { writeServerInfo } from "./server-info.ts";
 import { artifactWithUrls, publicationWithUrls } from "./registry.ts";
-import type { ArtifactStore } from "./store.ts";
 import type { Artifact } from "./types.ts";
 import {
   renderArtifact,
@@ -15,6 +14,7 @@ import {
   renderCsv,
   renderJson,
   cspFor,
+  allowsScripts,
   sandboxFor,
   escapeHtml,
   docShell,
@@ -23,6 +23,7 @@ import {
   FRAME_CSP,
 } from "./render.ts";
 import { galleryPage, shellPage, listingHtml } from "./ui.ts";
+import { FRAME_NAVIGATION_JS, withNavigationBridge } from "./navigation.ts";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 
@@ -127,21 +128,22 @@ export function createApp({ registry, store, config }: Deps): Hono {
       for (const index of FOLDER_INDEXES) {
         const candidate = path.join(entry.abs, index);
         if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-          return serveFolderFile(c, candidate);
+          return serveFolderFile(c, candidate, artifact);
         }
       }
       const owner = registry.getPublication(artifact.publicationId);
       const { body, contentType } = docShell(
         artifact.title,
-        listingHtml(rel, store.listFolder(artifact.id, rel === "" ? "." : rel), owner ? `/p/${owner.slug}/f` : undefined)
+        listingHtml(rel, store.listFolder(artifact.id, rel === "" ? "." : rel), !allowsScripts(artifact, config) && owner ? `/p/${owner.slug}/f` : undefined)
       );
-      return send(c, body, contentType);
+      return send(c, allowsScripts(artifact, config) ? withNavigationBridge(body) : body, contentType);
     }
-    return serveFolderFile(c, entry.abs);
+    return serveFolderFile(c, entry.abs, artifact);
   });
 
-  async function serveFolderFile(c: Context, abs: string) {
+  async function serveFolderFile(c: Context, abs: string, artifact: Artifact) {
     const name = path.basename(abs);
+    const bridge = (html: string) => allowsScripts(artifact, config) ? withNavigationBridge(html) : html;
     const wantsRaw = c.req.query("raw") !== undefined;
     const rendered = wantsRaw
       ? null
@@ -157,9 +159,10 @@ export function createApp({ registry, store, config }: Deps): Hono {
         "</body>",
         `<p class="muted" style="text-align:center"><a href="?raw" download>download ${escapeHtml(name)}</a></p></body>`
       );
-      return send(c, withRawLink, rendered.contentType);
+      return send(c, bridge(withRawLink), rendered.contentType);
     }
     if (wantsRaw) c.header("Content-Disposition", `attachment; filename="${name.replace(/[^\w.\-]/g, "_")}"`);
+    if (!wantsRaw && /\.html?$/i.test(name)) return send(c, bridge(fs.readFileSync(abs, "utf8")), "text/html; charset=utf-8");
     return send(c, fs.readFileSync(abs), detectMime(name));
   }
 
@@ -204,6 +207,8 @@ export function createApp({ registry, store, config }: Deps): Hono {
     c.header("Cache-Control", "public, max-age=86400");
     return send(c, fs.readFileSync(MERMAID_JS), "text/javascript; charset=utf-8");
   });
+
+  app.get("/vendor/navigation.js", (c) => send(c, FRAME_NAVIGATION_JS, "text/javascript; charset=utf-8"));
 
   app.get("/healthz", (c) => c.json({ ok: true, name: "serve-mcp", version: packageVersion() }));
 
