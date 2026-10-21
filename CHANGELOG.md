@@ -4,6 +4,11 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-10-21
+
+### Changed
+- The editable folder path sits beside the revision selector in the compact header; press Enter to navigate. The separate Path/Go row is removed, and Copy URL uses a compact icon.
+
 ## [0.0.11] - 2026-10-21
 
 ### Fixed

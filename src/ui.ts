@@ -60,11 +60,12 @@ const UI_CSS = `
   .revision-select { max-width: 10rem; font: inherit; font-size: 0.82rem; }
   .preview-info { min-width: 16rem; max-width: min(28rem, 90vw); padding: 0.7rem; font-size: 0.82rem; }
   .preview-info p { margin: 0.3rem 0; overflow-wrap: anywhere; }
-  .route-bar { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0.3rem 0.7rem;
-               border-bottom: 1px solid light-dark(#e4e4ea, #26262e); flex-shrink: 0; }
-  .route-bar input { flex: 1; min-width: 0; font: 16px ui-monospace, SFMono-Regular, Menlo, monospace;
-                     padding: 0.2rem 0.45rem; border: 1px solid light-dark(#d8d8e0, #33333c);
-                     border-radius: 5px; background: light-dark(#fff, #17171c); color: inherit; }
+  .shell header.bar > .route-bar { display: flex; flex: 0 1 20ch; min-width: 4rem; margin: 0; }
+  .route-bar input { width: 100%; min-width: 0; font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace;
+                     padding: 0.25rem 0.4rem; border: 1px solid transparent; text-overflow: ellipsis;
+                     border-radius: 5px; background: transparent; color: inherit; }
+  .route-bar input:hover, .route-bar input:focus { border-color: light-dark(#d8d8e0, #33333c);
+                                                 background: light-dark(#fff, #17171c); }
   iframe.preview { display: block; width: 100%; flex: 1; min-height: 0; border: 0;
                    background: light-dark(#fff, #16161a); }
   code { background: light-dark(#f0f0f3, #26262e); padding: 0.05em 0.35em; border-radius: 4px;
@@ -77,7 +78,8 @@ const UI_CSS = `
     .card { flex-wrap: wrap; padding: 0.75rem 0.85rem; }
     .card .side { margin-left: 0; width: 100%; justify-content: flex-start;
                   flex-wrap: wrap; flex-shrink: 1; row-gap: 0.3rem; }
-    .shell .revision-select { max-width: 8rem; }
+    .shell .revision-select { max-width: 6.75rem; }
+    .shell .route-bar input { font-size: 16px; }
     .shell .live { display: none; }
     .shell header.bar { gap: 0.35rem; }
     .shell header.bar .btn { padding: 0.25rem 0.45rem; }
@@ -258,16 +260,14 @@ export function shellPage(
     <h1 title="${escapeHtml(pub.title)}">${escapeHtml(pub.title)}</h1>
     ${artifact.live ? `<span class="badge live" title="serves from the source path — edits show">live</span>` : ""}
     ${pub.revisions.length > 1 || opts.isRevision ? `<select id="revision" class="btn revision-select" aria-label="Revision">${revisionOptions}</select>` : ""}
-    <button id="copy-url" class="btn">Copy URL</button>
+  ${folder ? `<form id="route" class="route-bar" data-base="${escapeHtml(shellBase)}">
+    <input id="folder-path" aria-label="Folder path" title="Edit path and press Enter to open" value="${escapeHtml(`/${opts.subpath ?? ""}${opts.search ?? ""}`)}" spellcheck="false" autocomplete="off">
+  </form>` : ""}
+    <button id="copy-url" class="btn" title="Copy URL" aria-label="Copy URL">⧉</button>
     <details class="menu"><summary aria-label="Preview details" title="Preview details">⋯</summary>
       <div class="menu-items preview-info">${info}</div>
     </details>
   </header>
-  ${folder ? `<form id="route" class="route-bar" data-base="${escapeHtml(shellBase)}">
-    <label for="folder-path" class="muted">Path</label>
-    <input id="folder-path" aria-label="Folder path" value="${escapeHtml(`/${opts.subpath ?? ""}${opts.search ?? ""}`)}" spellcheck="false" autocomplete="off">
-    <button class="btn" type="submit">Go</button>
-  </form>` : ""}
   <iframe class="preview" title="${escapeHtml(pub.title)}" sandbox="${sandbox}" src="${escapeHtml(frameSrc)}"></iframe>
   <script>
     const frame = document.querySelector('iframe.preview');
@@ -319,9 +319,9 @@ export function shellPage(
           input.remove();
           if (!copied) throw new Error('copy failed');
         }
-        button.textContent = 'Copied';
-      } catch { button.textContent = 'Copy failed'; }
-      setTimeout(() => button.textContent = 'Copy URL', 1200);
+        button.textContent = '✓';
+      } catch { button.textContent = '!'; }
+      setTimeout(() => button.textContent = '⧉', 1200);
     });
   </script>`;
   return page(pub.title, body, 'class="shell"');
