@@ -71,20 +71,28 @@ export function createApp({ registry, store, config }: Deps): Hono {
     if (!pub) return c.text("publication not found", 404);
     const artifact = registry.getArtifact(pub.latestArtifactId)!;
     c.header("Content-Security-Policy", SHELL_CSP);
-    return c.html(shellPage(pub, artifact, base(), shellSandbox(artifact)));
+    return c.html(shellPage(pub, artifact, shellSandbox(artifact), { search: new URL(c.req.url).search }));
   });
 
   // Deep link into a served folder: reload/share keeps the place you navigated to.
-  app.get("/p/:slug/f/*", (c) => {
+  app.on("GET", ["/p/:slug/f/*", "/p/:slug/r/:artifactId/f/*"], (c) => {
     const pub = registry.getPublication(c.req.param("slug"));
     if (!pub) return c.text("publication not found", 404);
-    const artifact = registry.getArtifact(pub.latestArtifactId)!;
+    const revisionId = c.req.param("artifactId");
+    const artifact = registry.getArtifact(revisionId ?? pub.latestArtifactId);
+    if (!artifact || artifact.publicationId !== pub.id) return c.text("revision not found", 404);
     if (artifact.kind !== "static-folder") return c.redirect(`/p/${pub.slug}`);
-    const rawRel = c.req.path.split("/").slice(4).join("/");
-    const rel = decodeURIComponent(rawRel);
-    if (!store.statFolderPath(artifact.id, rel === "" ? "." : rel)) return c.text("not found", 404);
+    const url = new URL(c.req.url);
+    const rawRel = url.pathname.split("/").slice(revisionId ? 6 : 4).join("/");
+    let rel: string;
+    try { rel = decodeURIComponent(rawRel); }
+    catch { return c.text("invalid path", 400); }
+    const entry = store.statFolderPath(artifact.id, rel === "" ? "." : rel);
+    if (!entry) return c.text("not found", 404);
+    const search = url.search;
+    if (entry.type === "dir" && rawRel && !rawRel.endsWith("/")) return c.redirect(`${url.pathname}/${search}`);
     c.header("Content-Security-Policy", SHELL_CSP);
-    return c.html(shellPage(pub, artifact, base(), shellSandbox(artifact), { subpath: rawRel }));
+    return c.html(shellPage(pub, artifact, shellSandbox(artifact), { subpath: rawRel, isRevision: !!revisionId, search }));
   });
 
   app.get("/p/:slug/r/:artifactId", (c) => {
@@ -92,7 +100,7 @@ export function createApp({ registry, store, config }: Deps): Hono {
     const artifact = registry.getArtifact(c.req.param("artifactId"));
     if (!pub || !artifact || artifact.publicationId !== pub.id) return c.text("revision not found", 404);
     c.header("Content-Security-Policy", SHELL_CSP);
-    return c.html(shellPage(pub, artifact, base(), shellSandbox(artifact), { isRevision: true }));
+    return c.html(shellPage(pub, artifact, shellSandbox(artifact), { isRevision: true, search: new URL(c.req.url).search }));
   });
 
   app.get("/frame/:artifactId", async (c) => {
@@ -121,13 +129,15 @@ export function createApp({ registry, store, config }: Deps): Hono {
       c.header("Access-Control-Allow-Origin", "null");
       c.header("Vary", "Origin");
     }
-    const rel = decodeURIComponent(c.req.path.split("/").slice(3).join("/"));
+    let rel: string;
+    try { rel = decodeURIComponent(new URL(c.req.url).pathname.split("/").slice(3).join("/")); }
+    catch { return c.text("invalid path", 400); }
     const entry = store.statFolderPath(artifact.id, rel === "" ? "." : rel);
     if (!entry) return c.text("not found", 404);
     c.header("Content-Security-Policy", cspFor(artifact, config));
 
     if (entry.type === "dir") {
-      if (rel !== "" && !rel.endsWith("/")) return c.redirect(`${c.req.path}/`);
+      if (rel !== "" && !rel.endsWith("/")) return c.redirect(`${new URL(c.req.url).pathname}/${new URL(c.req.url).search}`);
       for (const index of FOLDER_INDEXES) {
         const candidate = path.join(entry.abs, index);
         if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
@@ -299,7 +309,18 @@ const UI_CSS = `
   h2.section { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em;
                color: light-dark(#8a8a94, #77777f); margin: 1.6rem 0 0.2rem; }
   body.shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-  iframe.preview { display: block; width: 100%; flex: 1; border: 0;
+  .shell header.bar { flex-wrap: nowrap; gap: 0.5rem; padding: 0.35rem 0.7rem; flex-shrink: 0; }
+  .shell header.bar h1 { flex: 1; font-size: 0.9rem; }
+  .shell header.bar > :not(h1) { flex-shrink: 0; }
+  .revision-select { max-width: 10rem; font: inherit; font-size: 0.82rem; }
+  .preview-info { min-width: 16rem; max-width: min(28rem, 90vw); padding: 0.7rem; font-size: 0.82rem; }
+  .preview-info p { margin: 0.3rem 0; overflow-wrap: anywhere; }
+  .route-bar { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0.3rem 0.7rem;
+               border-bottom: 1px solid light-dark(#e4e4ea, #26262e); flex-shrink: 0; }
+  .route-bar input { flex: 1; min-width: 0; font: 16px ui-monospace, SFMono-Regular, Menlo, monospace;
+                     padding: 0.2rem 0.45rem; border: 1px solid light-dark(#d8d8e0, #33333c);
+                     border-radius: 5px; background: light-dark(#fff, #17171c); color: inherit; }
+  iframe.preview { display: block; width: 100%; flex: 1; min-height: 0; border: 0;
                    background: light-dark(#fff, #16161a); }
   .subbar { display: flex; flex-wrap: wrap; gap: 0.6rem; padding: 0.4rem 1.1rem; font-size: 0.82rem;
             color: light-dark(#777782, #8b8b96); background: light-dark(#ffffff, #17171c);
@@ -315,6 +336,10 @@ const UI_CSS = `
     .card { flex-wrap: wrap; padding: 0.75rem 0.85rem; }
     .card .side { margin-left: 0; width: 100%; justify-content: flex-start;
                   flex-wrap: wrap; flex-shrink: 1; row-gap: 0.3rem; }
+    .shell .revision-select { max-width: 8rem; }
+    .shell .live { display: none; }
+    .shell header.bar { gap: 0.35rem; }
+    .shell header.bar .btn { padding: 0.25rem 0.45rem; }
   }
   @media (pointer: coarse) {
     details.menu summary { padding: 0.35rem 0.85rem; }
@@ -465,39 +490,80 @@ function galleryPage(pubs: Publication[], q?: string): string {
 function shellPage(
   pub: Publication,
   artifact: Artifact,
-  baseUrl: string,
   sandbox: string,
-  opts: { isRevision?: boolean; subpath?: string } = {}
+  opts: { isRevision?: boolean; subpath?: string; search?: string } = {}
 ): string {
-  const frameSrc =
-    artifact.kind === "static-folder"
-      ? `/frame/${artifact.id}/${opts.subpath ?? ""}`
-      : `/frame/${artifact.id}`;
-  const revNote = opts.isRevision
-    ? `<span class="badge">revision ${pub.revisions.indexOf(artifact.id) + 1}/${pub.revisions.length}</span>`
-    : "";
-  const revLinks = pub.revisions
-    .map((id, i) => `<a href="/p/${escapeHtml(pub.slug)}/r/${escapeHtml(id)}">r${i + 1}</a>`)
-    .join(" · ");
-  const subBits = [
-    opts.subpath ? `<code>/${escapeHtml(decodeURIComponent(opts.subpath))}</code>` : "",
-    pub.description ? escapeHtml(pub.description) : "",
-    ...provenanceBits(artifact.context),
-  ].filter(Boolean);
+  const folder = artifact.kind === "static-folder";
+  const publicationPath = `/p/${encodeURIComponent(pub.slug)}`;
+  const revisionPath = (id: string) => `${publicationPath}/r/${encodeURIComponent(id)}`;
+  const shellBase = opts.isRevision ? revisionPath(artifact.id) : publicationPath;
+  const suffix = (opts.subpath !== undefined ? `/f/${opts.subpath}` : "") + (opts.search ?? "");
+  const frameSrc = `/frame/${artifact.id}${folder ? `/${opts.subpath ?? ""}` : ""}${opts.search ?? ""}`;
+  const revisionOptions = [
+    `<option value="${escapeHtml(publicationPath + suffix)}"${!opts.isRevision ? " selected" : ""}>Latest · r${pub.revisions.length}</option>`,
+    ...pub.revisions.map((id, i) =>
+      `<option value="${escapeHtml(revisionPath(id) + suffix)}"${opts.isRevision && id === artifact.id ? " selected" : ""}>r${i + 1}</option>`
+    ).reverse(),
+  ].join("");
+  const info = [
+    `<p>${escapeHtml(artifact.kind)} · ${relTime(artifact.createdAt)}</p>`,
+    pub.description ? `<p>${escapeHtml(pub.description)}</p>` : "",
+    ...provenanceBits(artifact.context).map((bit) => `<p>${bit}</p>`),
+    `<a href="/raw/${escapeHtml(artifact.id)}">Raw</a>`,
+  ].join("");
   const body = `
   <header class="bar">
-    <a href="/" title="back to shelf">←</a>
-    <h1>${escapeHtml(pub.title)}</h1>
-    <span class="badge">${escapeHtml(artifact.kind)}</span>
+    <a href="/" title="back to shelf" aria-label="Back to shelf">←</a>
+    <h1 title="${escapeHtml(pub.title)}">${escapeHtml(pub.title)}</h1>
     ${artifact.live ? `<span class="badge live" title="serves from the source path — edits show">live</span>` : ""}
-    ${revNote}
-    <span class="muted">${relTime(artifact.createdAt)}</span>
-    <div class="spacer"></div>
-    ${pub.revisions.length > 1 ? `<span class="muted">${revLinks}</span>` : ""}
-    <a class="btn" href="/raw/${escapeHtml(artifact.id)}">Raw</a>
-    <button class="btn" onclick="navigator.clipboard.writeText('${escapeHtml(baseUrl)}/p/${escapeHtml(pub.slug)}').then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy URL',1200)})">Copy URL</button>
+    ${pub.revisions.length > 1 ? `<select id="revision" class="btn revision-select" aria-label="Revision">${revisionOptions}</select>` : ""}
+    <button id="copy-url" class="btn">Copy URL</button>
+    <details class="menu"><summary aria-label="Preview details" title="Preview details">⋯</summary>
+      <div class="menu-items preview-info">${info}</div>
+    </details>
   </header>
-  ${subBits.length ? `<div class="subbar">${subBits.join(" · ")}</div>` : ""}
-  <iframe class="preview" sandbox="${sandbox}" src="${escapeHtml(frameSrc)}"></iframe>`;
+  ${folder ? `<form id="route" class="route-bar" data-base="${escapeHtml(shellBase)}">
+    <label for="folder-path" class="muted">Path</label>
+    <input id="folder-path" aria-label="Folder path" value="${escapeHtml(`/${decodeURI(opts.subpath ?? "")}${opts.search ?? ""}`)}" spellcheck="false" autocomplete="off">
+    <button class="btn" type="submit">Go</button>
+  </form>` : ""}
+  <iframe class="preview" title="${escapeHtml(pub.title)}" sandbox="${sandbox}" src="${escapeHtml(frameSrc)}"></iframe>
+  <script>
+    const frame = document.querySelector('iframe.preview');
+    const route = document.getElementById('route');
+    const pathInput = document.getElementById('folder-path');
+    if (location.hash) {
+      frame.src += location.hash;
+      if (pathInput) pathInput.value += location.hash;
+    }
+    document.getElementById('revision')?.addEventListener('change', (event) => {
+      location.assign(event.target.value + location.hash);
+    });
+    route?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = pathInput.value.trim();
+      // Treat the input as a path within this publication, including ?query/#hash.
+      const target = new URL(value.startsWith('/') ? value : '/' + value, location.origin);
+      if (target.origin !== location.origin) return;
+      location.assign(route.dataset.base + '/f' + target.pathname + target.search + target.hash);
+    });
+    document.getElementById('copy-url').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(location.href);
+        else {
+          const input = document.createElement('textarea');
+          input.value = location.href;
+          document.body.append(input);
+          input.select();
+          const copied = document.execCommand('copy');
+          input.remove();
+          if (!copied) throw new Error('copy failed');
+        }
+        button.textContent = 'Copied';
+      } catch { button.textContent = 'Copy failed'; }
+      setTimeout(() => button.textContent = 'Copy URL', 1200);
+    });
+  </script>`;
   return page(pub.title, body, 'class="shell"');
 }

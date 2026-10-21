@@ -117,6 +117,8 @@ The server binds `127.0.0.1` unless you opt into `0.0.0.0`, and there is no auth
 
 Folders behave like a classic file server: each directory serves its own `index.html` / `index.md` / `README.md` (or pass `entrypoint`), `dir` redirects to `dir/` so relative and `../` links resolve, and directories without an index get a browsable listing with a `../` entry. In-folder Markdown/CSV/JSON render on the fly, and any file is downloadable with `?raw`.
 
+The preview header uses a compact revision selector, with the newest revisions first. For folders, edit the **Path** field and press Enter (or Go) to open another file. Paths, query strings and anchors survive revision changes; **Copy URL** copies the current deep link. Description, provenance and Raw are in the header’s details menu.
+
 ### Provenance capture
 
 Every publish records where it came from — source directory plus git branch, remote, and commit — read straight from `.git` files (no `git` subprocess, works even without git installed). This shows on the gallery cards and the preview subbar.
@@ -126,7 +128,9 @@ Every publish records where it came from — source directory plus git branch, r
 ```txt
 GET    /                         gallery (search, pinned, recent)
 GET    /p/:slug                  latest revision, rendered
+GET    /p/:slug/f/*              a file within the latest folder revision
 GET    /p/:slug/r/:artifactId    a specific revision
+GET    /p/:slug/r/:artifactId/f/* a file within a specific folder revision
 GET    /raw/:artifactId          original source
 GET    /meta/:artifactId         artifact metadata JSON
 GET    /api/publications         JSON list (query, cursor, limit)

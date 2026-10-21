@@ -4,7 +4,13 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- Compact preview header with a revision selector, editable folder path and a details menu for metadata and Raw.
+- Folder deep links work for pinned revisions; revision changes retain the path, query string and anchor.
+
 ### Fixed
+- Copy URL copies the current deep link, with a fallback for HTTP shelves without the Clipboard API.
+- Folder routing preserves encoded filenames and query strings across directory redirects.
 - Sandboxed static-folder apps can fetch their own files without granting `allow-same-origin` or exposing shelf APIs through CORS.
 
 ### Changed

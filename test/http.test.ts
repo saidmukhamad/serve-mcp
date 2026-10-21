@@ -300,7 +300,7 @@ test("folder navigation: per-dir indexes, dir redirect, ../ listing links", asyn
   assert.equal(deep.status, 200, "folder deep link reloads to the same place");
   const deepHtml = await deep.text();
   assert.match(deepHtml, new RegExp(`src="/frame/${ing.id}/assets/"`), "shell frames the deep path");
-  assert.match(deepHtml, /<code>\/assets\/<\/code>/, "subbar shows the folder position");
+  assert.match(deepHtml, /id="folder-path"[^>]*value="\/assets\/"/, "path field shows the folder position");
   assert.equal((await get(`/p/docs/f/nope.md`)).status, 404);
   cleanup();
 });
@@ -324,4 +324,89 @@ test("folder without any index gets a browsable listing", async () => {
   const raw = await get(`/raw/${ing.id}`);
   assert.equal(raw.status, 302, "raw of index-less folder redirects to listing");
   cleanup();
+});
+
+test("hundreds of revisions stay in one selector with latest and pinned selections", async (t) => {
+  const { store, registry, get, cleanup } = setup();
+  t.after(cleanup);
+  const ids: string[] = [];
+  for (let i = 0; i < 902; i++) {
+    const ing = store.ingest({ type: "content", content: `# ${i}`, filename: "report.md" });
+    registry.publish({ ingested: ing, title: "History", slug: "history", sourceType: "content", updateExisting: true });
+    ids.push(ing.id);
+  }
+  const latest = await (await get("/p/history")).text();
+  assert.match(latest, /<select[^>]*aria-label="Revision">/);
+  assert.equal((latest.match(/<option /g) ?? []).length, 903);
+  assert.match(latest, /value="\/p\/history" selected>Latest · r902/);
+  assert.doesNotMatch(latest, /<a[^>]*>r\d+<\/a>/);
+  const pinned = await (await get(`/p/history/r/${ids[0]}`)).text();
+  assert.match(pinned, new RegExp(`value="/p/history/r/${ids[0]}" selected>r1`));
+});
+
+test("folder paths keep revisions, queries, escaping and directory semantics", async (t) => {
+  const { store, registry, get, dataDir, cleanup } = setup();
+  t.after(cleanup);
+  const site = path.join(dataDir, "routes");
+  fs.mkdirSync(path.join(site, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(site, "docs", "a #1.html"), "<h1>old</h1>");
+  const old = store.ingest({ type: "folder", path: site });
+  registry.publish({ ingested: old, title: "Routes", slug: "routes", sourceType: "folder" });
+  fs.writeFileSync(path.join(site, "docs", "a #1.html"), "<h1>new</h1>");
+  const latest = store.ingest({ type: "folder", path: site });
+  registry.publish({ ingested: latest, title: "Routes", slug: "routes", sourceType: "folder", updateExisting: true });
+
+  const suffix = "/f/docs/a%20%231.html?mode=wide&x=1";
+  const shell = await (await get(`/p/routes/r/${old.id}${suffix}`)).text();
+  assert.match(shell, new RegExp(`src="/frame/${old.id}/docs/a%20%231.html\\?mode=wide&amp;x=1"`));
+  assert.match(shell, new RegExp(`data-base="/p/routes/r/${old.id}"`));
+  assert.match(shell, /value="\/docs\/a %231.html\?mode=wide&amp;x=1"/);
+  assert.match(shell, /value="\/p\/routes\/f\/docs\/a%20%231.html\?mode=wide&amp;x=1">Latest/);
+  assert.match(await (await get(`/frame/${old.id}/docs/a%20%231.html`)).text(), /old/);
+  assert.match(await (await get(`/frame/${latest.id}/docs/a%20%231.html`)).text(), /new/);
+  assert.equal((await get(`/p/routes/r/${old.id}/f/docs?mode=wide`)).headers.get("location"), `/p/routes/r/${old.id}/f/docs/?mode=wide`);
+  assert.equal((await get(`/frame/${old.id}/docs?mode=wide`)).headers.get("location"), `/frame/${old.id}/docs/?mode=wide`);
+  assert.equal((await get("/p/routes/f/%ZZ")).status, 400);
+  assert.equal((await get("/p/routes/r/nope/f/docs/")).status, 404);
+  assert.equal((await get(`/p/routes/r/${old.id}/f/..%2f..%2fregistry.sqlite`)).status, 404);
+});
+
+test("preview controls navigate within the publication and copy the current deep URL", async (t) => {
+  const { runInNewContext } = await import("node:vm");
+  const { store, registry, get, dataDir, cleanup } = setup();
+  t.after(cleanup);
+  const site = path.join(dataDir, "controls");
+  fs.mkdirSync(site);
+  fs.writeFileSync(path.join(site, "index.html"), "hello");
+  const ing = store.ingest({ type: "folder", path: site });
+  registry.publish({ ingested: ing, title: "Controls", sourceType: "folder" });
+  const shell = await (await get("/p/controls")).text();
+  const script = shell.match(/<script>([\s\S]*?)<\/script>/)![1]!;
+  const handlers = new Map<string, (event: any) => unknown>();
+  const element = (id: string) => ({ addEventListener: (event: string, fn: (event: any) => unknown) => handlers.set(`${id}:${event}`, fn) });
+  const input = { value: "/" };
+  const frame = { src: `/frame/${ing.id}/` };
+  const controls = {
+    route: { ...element("route"), dataset: { base: `/p/controls/r/${ing.id}` } },
+    revision: element("revision"),
+    "folder-path": input,
+    "copy-url": element("copy-url"),
+  };
+  let assigned = "", copied = "";
+  const location = { origin: "http://shelf.test", href: "http://shelf.test/p/controls/f/docs/?q=one#section", hash: "#section", assign: (url: string) => { assigned = url; } };
+  runInNewContext(script, {
+    document: { querySelector: () => frame, getElementById: (id: keyof typeof controls) => controls[id] },
+    location, URL, navigator: { clipboard: { writeText: async (url: string) => { copied = url; } } }, setTimeout: () => {},
+  });
+  assert.equal(frame.src, `/frame/${ing.id}/#section`);
+  input.value = "/docs/AGENT-LICENSE.html?mode=wide#terms";
+  handlers.get("route:submit")!({ preventDefault() {} });
+  assert.equal(assigned, `/p/controls/r/${ing.id}/f/docs/AGENT-LICENSE.html?mode=wide#terms`);
+  input.value = "//other.test/file";
+  handlers.get("route:submit")!({ preventDefault() {} });
+  assert.equal(assigned, `/p/controls/r/${ing.id}/f/docs/AGENT-LICENSE.html?mode=wide#terms`, "external hosts are rejected");
+  handlers.get("revision:change")!({ target: { value: "/p/controls/f/docs/?q=one" } });
+  assert.equal(assigned, "/p/controls/f/docs/?q=one#section");
+  await handlers.get("copy-url:click")!({ currentTarget: { textContent: "Copy URL" } });
+  assert.equal(copied, location.href);
 });
