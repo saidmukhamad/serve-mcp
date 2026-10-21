@@ -4,6 +4,8 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-10-21
+
 ### Added
 - Compact preview header with a revision selector, editable folder path and a details menu for metadata and Raw.
 - Folder deep links work for pinned revisions; revision changes retain the path, query string and anchor.
@@ -14,6 +16,7 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 - Sandboxed static-folder apps can fetch their own files without granting `allow-same-origin` or exposing shelf APIs through CORS.
 
 ### Changed
+- UI rendering is isolated from HTTP handling; preview routes share revision and path validation.
 - HTML artifacts and static folders now run inline and same-shelf JavaScript by default. Set the new `stripScripts` config option (or `SERVE_MCP_STRIP_SCRIPTS`) to `true` to force scripts off server-wide; `renderer.options.allowScripts: false` still disables scripts for one artifact.
 
 ## [0.0.9] - 2026-07-08

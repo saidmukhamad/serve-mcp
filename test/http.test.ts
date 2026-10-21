@@ -360,13 +360,14 @@ test("folder paths keep revisions, queries, escaping and directory semantics", a
   const shell = await (await get(`/p/routes/r/${old.id}${suffix}`)).text();
   assert.match(shell, new RegExp(`src="/frame/${old.id}/docs/a%20%231.html\\?mode=wide&amp;x=1"`));
   assert.match(shell, new RegExp(`data-base="/p/routes/r/${old.id}"`));
-  assert.match(shell, /value="\/docs\/a %231.html\?mode=wide&amp;x=1"/);
+  assert.match(shell, /value="\/docs\/a%20%231.html\?mode=wide&amp;x=1"/);
   assert.match(shell, /value="\/p\/routes\/f\/docs\/a%20%231.html\?mode=wide&amp;x=1">Latest/);
   assert.match(await (await get(`/frame/${old.id}/docs/a%20%231.html`)).text(), /old/);
   assert.match(await (await get(`/frame/${latest.id}/docs/a%20%231.html`)).text(), /new/);
   assert.equal((await get(`/p/routes/r/${old.id}/f/docs?mode=wide`)).headers.get("location"), `/p/routes/r/${old.id}/f/docs/?mode=wide`);
   assert.equal((await get(`/frame/${old.id}/docs?mode=wide`)).headers.get("location"), `/frame/${old.id}/docs/?mode=wide`);
   assert.equal((await get("/p/routes/f/%ZZ")).status, 400);
+  assert.equal((await get(`/frame/${old.id}/%ZZ`)).status, 400);
   assert.equal((await get("/p/routes/r/nope/f/docs/")).status, 404);
   assert.equal((await get(`/p/routes/r/${old.id}/f/..%2f..%2fregistry.sqlite`)).status, 404);
 });
