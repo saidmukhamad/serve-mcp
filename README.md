@@ -117,6 +117,8 @@ The server binds `127.0.0.1` unless you opt into `0.0.0.0`, and there is no auth
 
 Folders behave like a classic file server: each directory serves its own `index.html` / `index.md` / `README.md` (or pass `entrypoint`), `dir` redirects to `dir/` so relative and `../` links resolve, and directories without an index get a browsable listing with a `../` entry. In-folder Markdown/CSV/JSON render on the fly, and any file is downloadable with `?raw`.
 
+Browsers can seek through embedded MP4 and WebM videos before the full file downloads. Static assets and raw downloads support single HTTP byte ranges. For chapter buttons, keep one `<video>` source and set `video.currentTime` to the chapter's start time in seconds.
+
 The preview follows navigation at runtime: ordinary page links, app hash routes, `pushState` / `replaceState`, and Back/Forward update the outer URL and path field. Refresh and Copy URL retain the displayed location; no generated permalink page is needed for each app route.
 
 The preview header uses a compact revision selector, with the newest revisions first. For folders, edit the path beside the revision selector and press Enter to open another file. Paths, query strings and anchors survive revision changes; **Copy URL** copies the current deep link. Description, provenance and Raw are in the header’s details menu.

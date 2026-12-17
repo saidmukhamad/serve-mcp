@@ -222,6 +222,94 @@ test("static folder serving with traversal protection", async () => {
   cleanup();
 });
 
+test("folder media supports seeking without changing the HTML preview or download headers", async (t) => {
+  const { store, registry, app, dataDir, cleanup } = setup();
+  t.after(cleanup);
+  const site = path.join(dataDir, "player");
+  fs.mkdirSync(site);
+  fs.writeFileSync(path.join(site, "index.html"), '<video controls src="clip.mp4"></video>');
+  const bytes = Buffer.from([0, 0xff, 0x80, 3, 4, 5, 6, 7]);
+  fs.writeFileSync(path.join(site, "clip.mp4"), bytes);
+  const ing = store.ingest({ type: "folder", path: site });
+  registry.publish({ ingested: ing, title: "Player", sourceType: "folder" });
+  const base = `/frame/${ing.id}/`;
+  const home = await app.request(base, { headers: { Range: "bytes=0-1" } });
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get("accept-ranges"), null);
+  assert.match(await home.text(), /<video controls/);
+
+  for (const [range, start, end] of [
+    ["bytes=0-1", 0, 1],
+    ["bytes=0-", 0, 7],
+    ["bytes=3-", 3, 7],
+    ["bytes=2-4", 2, 4],
+    ["bytes=7-99", 7, 7],
+    ["bytes=-3", 5, 7],
+    ["bytes=-99", 0, 7],
+  ] as const) {
+    const res = await app.request(base + "clip.mp4", { headers: { Range: range, Origin: "null" } });
+    assert.equal(res.status, 206, range);
+    assert.equal(res.headers.get("accept-ranges"), "bytes");
+    assert.equal(res.headers.get("content-range"), `bytes ${start}-${end}/8`);
+    assert.equal(res.headers.get("content-length"), String(end - start + 1));
+    assert.equal(res.headers.get("content-type"), "video/mp4");
+    assert.equal(res.headers.get("access-control-allow-origin"), "null");
+    assert.match(res.headers.get("content-security-policy")!, /sandbox/);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), bytes.subarray(start, end + 1));
+  }
+  const download = await app.request(base + "clip.mp4?raw=1", { headers: { Range: "bytes=0-0" } });
+  assert.equal(download.status, 206);
+  assert.equal(download.headers.get("content-disposition"), 'attachment; filename="clip.mp4"');
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes.subarray(0, 1));
+});
+
+test("raw live files handle HEAD, invalid ranges, If-Range, and changes in size", async (t) => {
+  const { store, registry, app, dataDir, cleanup } = setup();
+  t.after(cleanup);
+  const file = path.join(dataDir, "clip.webm");
+  fs.writeFileSync(file, "012345");
+  const ing = store.ingest({ type: "path", path: file }, undefined, true);
+  registry.publish({ ingested: ing, title: "Clip", sourceType: "path" });
+  const url = `/raw/${ing.id}`;
+  const head = await app.request(url, { method: "HEAD", headers: { Range: "bytes=1-2" } });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("content-length"), "6");
+  assert.equal(head.headers.get("accept-ranges"), "bytes");
+  assert.equal(head.body, null);
+
+  const fullRequests: Record<string, string>[] = [
+    {}, { Range: "items=1-2" }, { Range: "bytes=1-2,4-5" }, { Range: "bytes=3-1" },
+    { Range: "bytes=-" }, { Range: "bytes=2-", "If-Range": '"stale"' },
+  ];
+  for (const headers of fullRequests) {
+    const res = await app.request(url, { headers });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-range"), null);
+    assert.equal(res.headers.get("content-length"), "6");
+    assert.equal(await res.text(), "012345");
+  }
+
+  for (const range of ["bytes=6-", "bytes=-0", "bytes=99999999999999999999-"]) {
+    const res = await app.request(url, { headers: { Range: range } });
+    assert.equal(res.status, 416);
+    assert.equal(res.headers.get("content-range"), "bytes */6");
+    assert.equal(await res.text(), "");
+  }
+  fs.appendFileSync(file, "678");
+  const tail = await app.request(url, { headers: { Range: "bytes=6-" } });
+  assert.equal(tail.status, 206);
+  assert.equal(tail.headers.get("content-range"), "bytes 6-8/9");
+  assert.equal(await tail.text(), "678");
+  fs.truncateSync(file);
+  const empty = await app.request(url);
+  assert.equal(empty.status, 200);
+  assert.equal(empty.headers.get("content-length"), "0");
+  assert.equal(await empty.text(), "");
+  const pastEnd = await app.request(url, { headers: { Range: "bytes=0-" } });
+  assert.equal(pastEnd.status, 416);
+  assert.equal(pastEnd.headers.get("content-range"), "bytes */0");
+});
+
 test("sandboxed folder apps can fetch their own files without becoming same-origin", async () => {
   const { store, registry, app, get, dataDir, cleanup } = setup();
   const site = path.join(dataDir, "app");

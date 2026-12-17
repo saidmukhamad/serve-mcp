@@ -4,6 +4,9 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- Browsers can seek through videos embedded in folder previews. Static assets and raw downloads stream from disk and support single HTTP byte ranges.
+
 ## [0.0.12] - 2026-10-21
 
 ### Changed

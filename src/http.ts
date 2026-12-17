@@ -3,6 +3,7 @@ import { serve, type ServerType } from "@hono/node-server";
 import fs from "node:fs";
 import path from "node:path";
 import { detectMime, FOLDER_INDEXES } from "./kinds.ts";
+import { sendFile } from "./send-file.ts";
 import { advertiseHost, baseUrlOf } from "./config.ts";
 import { isCgnat, resolveTailnetDnsName } from "./tailnet.ts";
 import { writeServerInfo } from "./server-info.ts";
@@ -163,7 +164,7 @@ export function createApp({ registry, store, config }: Deps): Hono {
     }
     if (wantsRaw) c.header("Content-Disposition", `attachment; filename="${name.replace(/[^\w.\-]/g, "_")}"`);
     if (!wantsRaw && /\.html?$/i.test(name)) return send(c, bridge(fs.readFileSync(abs, "utf8")), "text/html; charset=utf-8");
-    return send(c, fs.readFileSync(abs), detectMime(name));
+    return sendFile(c, abs, detectMime(name));
   }
 
   app.get("/raw/:artifactId", (c) => {
@@ -172,10 +173,9 @@ export function createApp({ registry, store, config }: Deps): Hono {
     if (artifact.kind === "static-folder" && artifact.filename === "files") {
       return c.redirect(`/frame/${artifact.id}/`);
     }
-    const raw = store.readSource(artifact.id, artifact.filename);
     c.header("Content-Security-Policy", FRAME_CSP);
     const mime = artifact.mimeType === "text/html" ? "text/plain; charset=utf-8" : artifact.mimeType;
-    return send(c, raw, mime);
+    return sendFile(c, store.sourcePath(artifact.id, artifact.filename), mime);
   });
 
   app.on("GET", ["/meta/:id", "/api/artifacts/:id"], (c) => {
