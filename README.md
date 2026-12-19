@@ -206,6 +206,6 @@ npm run build     # tsc -> dist/
 
 Written in TypeScript; dev and tests run `.ts` directly via Node's native type stripping. The published package runs on **Node ≥ 22.5** (built-in `node:sqlite`); developing needs **Node ≥ 22.18** (type stripping).
 
-Changes live in [CHANGELOG.md](CHANGELOG.md); bleeding edge installs with `@dev` instead of `@latest`.
+See [CHANGELOG.md](CHANGELOG.md) for changes and [Releasing to npm](docs/releasing.md) for trusted publishing, stable releases (`@latest`) and development builds (`@dev`).
 
 MIT.

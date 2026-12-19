@@ -1,27 +1,82 @@
 name: release
 
-# Publishes to npm when a v* tag is pushed.
-# Requires the NPM_TOKEN repo secret (npm automation token).
-
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
+permissions:
+  contents: read
+
+env:
+  # Node 24.14 ships npm 11.9, above the 11.5.1 minimum for trusted publishing.
+  NODE_VERSION: "^24.14.0"
+
 jobs:
+  package:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.release.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: Select release channel
+        id: release
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Expected a stable version and a matching Git tag (package.json has $version)"
+              exit 1
+            fi
+            echo "channel=latest" >> "$GITHUB_OUTPUT"
+          elif [[ "$version" == *-dev ]]; then
+            npm version "$version.$(git rev-parse --short HEAD)" --no-git-tag-version
+            echo "channel=dev" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping dev publish for $version on main"
+          fi
+
+      - name: Test, build and pack
+        if: steps.release.outputs.channel
+        run: |
+          npm ci
+          npm test
+          npm run build
+          mv "$(npm pack --ignore-scripts --silent)" package.tgz
+          tar -tzf package.tgz package/dist/bin/serve-mcp.js
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.release.outputs.channel
+        with:
+          name: npm-package
+          path: package.tgz
+          if-no-files-found: error
+
   publish:
+    needs: package
+    if: needs.package.outputs.channel
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
-          cache: npm
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
           registry-url: https://registry.npmjs.org
-      - run: npm ci
-      - run: npm test
-      - run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+      - if: needs.package.outputs.channel == 'dev'
+        run: npm publish ./package.tgz --access public --tag dev
+      - if: needs.package.outputs.channel == 'latest'
+        run: npm publish ./package.tgz --access public
