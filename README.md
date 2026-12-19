@@ -4,8 +4,6 @@ A local, MCP-controlled **artifact shelf**. Your AI agents publish the HTML, Mar
 
 ![The shelf gallery — cards with git provenance, tags, and a per-item menu](https://raw.githubusercontent.com/saidmukhamad/serve-mcp/main/docs/gallery.png)
 
-![A rendered markdown report with a provenance subbar](https://raw.githubusercontent.com/saidmukhamad/serve-mcp/main/docs/preview-markdown.png)
-
 ## Quickstart
 
 ```bash
@@ -63,11 +61,27 @@ curl -fsSL https://raw.githubusercontent.com/saidmukhamad/serve-mcp/main/skills/
 ## How it works
 
 ```txt
-MCP = control plane        (artifact_publish, artifact_list, resources)
+MCP = control plane        (artifact_publish, artifact_list, artifact_set_project, resources)
 HTTP = human preview plane (gallery, /p/:slug, sandboxed previews)
 Registry = SQLite          (stable publications -> revisions)
 Store = live | snapshot    (path/folder serve live by default; live:false freezes a copy)
 ```
+
+## Projects
+
+A project is a regular publication with its own `/p/<slug>`, date and revision history. Use **⋯ → Add to project…** on a shelf card. Pick an existing project or type a new name. The home page shows each project once alongside standalone publications. Global search still finds individual members directly.
+
+Open the project to search its members, filter file types or pin results with **⋯**. Publishing a member advances its project once and moves the project up in Recent. Moving a member updates both projects and keeps the original member URL and revision history. A project can contain ordinary publications only.
+
+Members open under `/p/<project>/<member>`. For example, `study-report` in `study` opens at `/p/study/report`. Share the returned preview URL and use the original global slug for API calls. Old flat links and former project paths redirect to the current address, even after the old project is deleted.
+
+Schema 3 keys each nested path by project slug and URL segment. A repeated project prefix is dropped from the member slug. A collision or reserved name (`r` or `f`) uses `~` followed by the full slug, with the publication ID appended if necessary. Deleting the member reserves its nested paths, which return 404. The upgrade preserves existing aliases and revision IDs. It cannot recover aliases already deleted by an older build.
+
+Each project revision stores a JSON manifest with the member IDs, revision IDs and pins at that time. The Raw link returns this manifest. Live links continue to read their sources, and editing a live file on disk does not add a revision. Publish a snapshot when the exact contents should survive later changes. Deleted members appear as unavailable in older project views.
+
+### Upgrading an existing shelf
+
+Pause writers. Back up the registry using SQLite's backup API and save the artifact directory with its symlinks intact. Restart the service and reconnect stdio clients with the updated package. The first upgraded process migrates schema 0, 1 or 2 to 3 in one transaction. Existing publications stay where they are until you assign them explicitly. Restore the matching registry and artifact backup together if you need to downgrade. Preserve any subsequent publications first.
 
 ## The tools
 
@@ -87,13 +101,33 @@ Store = live | snapshot    (path/folder serve live by default; live:false freeze
 
 Returns the preview URL, a raw URL, an MCP `resource_link`, and structured `artifact`/`publication` objects. Publications are stable slots; every publish is an immutable revision at `/p/:slug/r/:artifactId`.
 
+Use `project` for a new member and `createProjectName` to explicitly create a missing project. On update, an omitted project keeps the current membership. Supply `expectedLatestArtifactId` to reject stale writes. Grouped results include `urls.project` and a project summary.
+
 ### `artifact_list`
 
-Filter by `query`, `tags`, `kind`; paginate with `cursor`; order by `createdAt | updatedAt | title`.
+Filter by `query`, `tags` or `kind`. Pass `cursor` to continue. Order by `createdAt | updatedAt | title`. The default list includes all members. Use `{"kind":["project"]}` for discovery, `{"project":"study"}` for one project or `{"scope":"shelf"}` for top-level cards. Add `"detail":"summary"` to omit provenance and revision arrays.
+
+### `artifact_set_project`
+
+Preview an exact selection first. A dry run is the default.
+
+```json
+{
+  "slugs": ["report", "monitor"],
+  "project": "study",
+  "createProjectName": "Study",
+  "expectedProject": null,
+  "pinnedSlugs": ["monitor"],
+  "dryRun": true
+}
+```
+
+Apply the reviewed batch with `dryRun: false`. Optionally supply `expectedArtifacts`, a map from every selected slug to its reviewed latest artifact ID. For a move or a pin change, supply the existing `expectedProject` slug. Use `project: null` to detach. `pinnedSlugs` controls only the selected items. Omit it to preserve pins within the same project. An unchanged assignment adds no revision.
 
 ### `artifact_delete`
 
-Remove a publication by `slug` — all revisions and stored files go with it. Irreversible.
+Remove a publication by `slug` — all revisions and stored files go with it. Irreversible. Supply `expectedLatestArtifactId` from `artifact_list` to reject deletion if a newer revision has arrived.
+Detach members before deleting a project. A nonempty project cannot be deleted.
 
 ### Resources
 
@@ -125,21 +159,25 @@ The preview header uses a compact revision selector, with the newest revisions f
 
 ### Provenance capture
 
-Every publish records where it came from — source directory plus git branch, remote, and commit — read straight from `.git` files (no `git` subprocess, works even without git installed). This shows on the gallery cards and the preview subbar.
+The source directory, Git branch, remote and commit appear on gallery cards and under **⋯** in the single-row preview header. Metadata is read directly from `.git` files.
 
 ## HTTP routes
 
 ```txt
 GET    /                         gallery (search, pinned, recent)
-GET    /p/:slug                  latest revision, rendered
+GET    /p/:slug                  project or standalone item, redirects for grouped items
+GET    /p/:project/:member       project member, also supports /r/:artifactId and /f/* suffixes
 GET    /p/:slug/f/*              a file within the latest folder revision
 GET    /p/:slug/r/:artifactId    a specific revision
 GET    /p/:slug/r/:artifactId/f/* a file within a specific folder revision
 GET    /raw/:artifactId          original source
 GET    /meta/:artifactId         artifact metadata JSON
-GET    /api/publications         JSON list (query, cursor, limit)
-DELETE /api/publications/:slug   remove a publication and all its revisions
+GET    /api/publications         JSON list (q, tag, kind, project, scope, detail, cursor, limit)
+PUT    /api/publications/:slug/project   set membership or pin (JSON, applies unless dryRun is true)
+DELETE /api/publications/:slug   remove a publication and all its revisions (requires If-Match)
 ```
+
+For HTTP deletion, read `id` and `latestArtifactId` from `GET /api/publications` and send `If-Match: "<id>:<latestArtifactId>"`, including the double quotes. The server checks both values inside the write transaction. Missing preconditions return 428 and stale ones return 412. Refresh and review the current publication before trying again.
 
 ## Lifecycle: who keeps the shelf alive
 
@@ -171,6 +209,12 @@ serve-mcp config host 0.0.0.0                    # set config (host, port, baseU
 serve-mcp serve                                  # HTTP shelf only
 serve-mcp publish ./report.md --title "Report"   # the longhand, with options
 serve-mcp list                                   # (also discovers a running shelf)
+serve-mcp list --kind project
+serve-mcp project report monitor --project study --create-project Study --pin monitor  # preview
+serve-mcp project report monitor --project study --create-project Study --pin monitor --apply
+serve-mcp publish ./report.md --slug report --update --project study
+serve-mcp list --project study
+serve-mcp project report --detach --from study --apply
 ```
 
 ## Config

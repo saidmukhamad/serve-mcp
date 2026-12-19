@@ -5,7 +5,8 @@ import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { loadConfig, configFilePath, setConfigValue, CONFIG_KEYS, type ConfigKey } from "../src/config.ts";
 import { ArtifactStore } from "../src/store.ts";
-import { Registry, artifactWithUrls, publicationWithUrls } from "../src/registry.ts";
+import { Registry, artifactWithUrls, publicationWithUrls, type ListParams } from "../src/registry.ts";
+import { KINDS, type ArtifactKind } from "../src/types.ts";
 import { startHttp, type Deps } from "../src/http.ts";
 import { createMcpServer, packageVersion } from "../src/mcp.ts";
 import { acquireStartLock, readServerInfo, releaseStartLock, waitForServerInfo } from "../src/server-info.ts";
@@ -32,7 +33,10 @@ Usage:
                                               (alias: apply)
   serve-mcp serve [--port <p>] [--host <h>]   run the HTTP preview server
   serve-mcp publish <path> [opts]             publish a file/folder from the CLI
-  serve-mcp list                              list publications
+  serve-mcp list [--shelf | --project <slug>] [--kind <kind>] [--query <text>]
+  serve-mcp project <member...> --project <slug> [--create-project <name>] [--from <slug>]
+                    [--pin <member> ... | --unpin] [--apply]
+  serve-mcp project <member...> --detach --from <slug> [--apply]
   serve-mcp service <action>                  always-on shelf: install, start, stop,
                                               restart, status, logs, uninstall
                                               (launchd / systemd --user / Task Scheduler)
@@ -47,6 +51,7 @@ dir, so other serve-mcp processes find the running shelf automatically.
 
 Publish options:
   --title <t>   --slug <s>   --update   --tag <t> (repeatable)
+  --project <slug>  [--create-project <name>]  [--expected-latest <artifact-id>]
   --snapshot    freeze an immutable copy; default serves live from the source path
 
 Env:
@@ -60,7 +65,7 @@ Env:
 let [cmdArg, ...rest] = process.argv.slice(2);
 let cmd = cmdArg ?? (process.stdin.isTTY ? "status" : "mcp");
 const COMMANDS = new Set([
-  "mcp", "serve", "publish", "list", "status", "service", "config",
+  "mcp", "serve", "publish", "list", "project", "status", "service", "config",
   "restart", "apply", "version", "--version", "-v", "help", "--help",
 ]);
 // `serve-mcp ./report.md` / `serve-mcp .` — a bare path publishes it.
@@ -149,6 +154,9 @@ switch (cmd) {
         live: { type: "boolean", default: true },
         snapshot: { type: "boolean", default: false },
         tag: { type: "string", multiple: true },
+        project: { type: "string" },
+        "create-project": { type: "string" },
+        "expected-latest": { type: "string" },
       },
     });
     const target = positionals[0];
@@ -164,6 +172,9 @@ switch (cmd) {
       ingested,
       title: values.title,
       slug: values.slug,
+      project: values.project,
+      createProjectName: values["create-project"],
+      expectedLatestArtifactId: values["expected-latest"],
       updateExisting: values.update,
       tags: values.tag ?? [],
       sourceType: "path",
@@ -171,16 +182,47 @@ switch (cmd) {
       context: captureContext({ type: "path", path: target }),
     });
     console.log(publicationWithUrls(publication, baseUrl).previewUrl);
+    if (publication.project) console.log(`project: ${baseUrl}/p/${publication.project}`);
     console.log(`raw: ${artifactWithUrls(artifact, baseUrl).rawUrl}`);
     d.registry.close();
     break;
   }
 
   case "list": {
+    const { values } = parseArgs({ args: rest, options: {
+      project: { type: "string" }, shelf: { type: "boolean" }, query: { type: "string" }, kind: { type: "string" },
+    } });
+    if (values.kind && !KINDS.includes(values.kind as ArtifactKind)) throw new Error("Unknown publication kind");
     const config = loadConfig();
     const d = deps(config);
-    printPublications(d, resolveBaseUrl(config));
+    printPublications(d, resolveBaseUrl(config), {
+      project: values.project, scope: values.shelf ? "shelf" : "all", query: values.query,
+      kind: values.kind ? [values.kind as ArtifactKind] : undefined,
+    });
     d.registry.close();
+    break;
+  }
+
+  case "project": {
+    const { values, positionals: slugs } = parseArgs({ args: rest, allowPositionals: true, options: {
+      project: { type: "string" }, from: { type: "string" }, "create-project": { type: "string" },
+      apply: { type: "boolean" }, detach: { type: "boolean" },
+      pin: { type: "string", multiple: true }, unpin: { type: "boolean" },
+    } });
+    if (!slugs.length || !!values.project === !!values.detach || (values.pin && values.unpin)) {
+      console.error(USAGE);
+      process.exit(1);
+    }
+    const config = loadConfig();
+    const { registry } = deps(config);
+    try {
+      const result = registry.setProject({
+        slugs, project: values.project ?? null, expectedProject: values.from ?? null,
+        createProjectName: values["create-project"], pinnedSlugs: values.unpin ? [] : values.pin, dryRun: !values.apply,
+      });
+      console.log(JSON.stringify(result, null, 2));
+      if (!result.dryRun && result.project) console.log(`${resolveBaseUrl(config)}/p/${result.project}`);
+    } finally { registry.close(); }
     break;
   }
 
@@ -192,7 +234,7 @@ switch (cmd) {
     console.log(`data:  ${config.dataDir}`);
     console.log("");
     const d = deps(config);
-    printPublications(d, info?.baseUrl ?? config.baseUrl ?? "");
+    printPublications(d, info?.baseUrl ?? config.baseUrl ?? "", { scope: "shelf" });
     d.registry.close();
     break;
   }
@@ -298,15 +340,16 @@ switch (cmd) {
     process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }
 
-function printPublications(d: Deps, baseUrl: string) {
-  const { publications } = d.registry.listPublications({ limit: 200 });
-  if (publications.length === 0) {
-    console.log("(shelf is empty)");
-    return;
-  }
-  for (const p of publications) {
-    console.log(`${p.slug}\t${p.kind}\t${p.revisions.length} rev\t${baseUrl}/p/${p.slug}`);
-  }
+function printPublications(d: Deps, baseUrl: string, params: ListParams) {
+  let cursor: string | undefined;
+  do {
+    const page = d.registry.listPublications({ ...params, limit: 200, cursor });
+    if (!cursor && !page.publications.length) console.log(params.query || params.kind || params.project ? "(no matches)" : "(shelf is empty)");
+    for (const p of page.publications) {
+      console.log(`${p.slug}\t${p.kind}\t${p.revision} rev\t${publicationWithUrls(p, baseUrl).previewUrl}`);
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
 }
 
 function resolveBaseUrl(config: ReturnType<typeof loadConfig>): string {

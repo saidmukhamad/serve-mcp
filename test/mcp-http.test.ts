@@ -17,7 +17,7 @@ test("MCP over HTTP: remote client publishes and reads via /mcp", async () => {
   const tools = await client.listTools();
   assert.deepEqual(
     tools.tools.map((t) => t.name).sort(),
-    ["artifact_delete", "artifact_list", "artifact_publish"]
+    ["artifact_delete", "artifact_list", "artifact_publish", "artifact_set_project"]
   );
 
   const pub = await client.callTool({

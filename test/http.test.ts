@@ -121,9 +121,9 @@ test("shell and gallery show description and git provenance", async () => {
 });
 
 test("gallery cards: cover link opens publication, menu offers raw + delete; DELETE removes everything", async () => {
-  const { store, registry, get, cleanup } = setup();
+  const { store, registry, get, app, cleanup } = setup();
   const ing = store.ingest({ type: "content", content: "# bye", filename: "bye.md" });
-  registry.publish({ ingested: ing, title: "Bye", slug: "bye", sourceType: "content" });
+  const { publication } = registry.publish({ ingested: ing, title: "Bye", slug: "bye", sourceType: "content" });
 
   const gallery = await (await get("/")).text();
   assert.match(gallery, /<a class="cover" href="\/p\/bye"/);
@@ -135,7 +135,11 @@ test("gallery cards: cover link opens publication, menu offers raw + delete; DEL
   const fs = await import("node:fs");
   assert.ok(fs.existsSync(artifactDir));
 
-  const del = await get("/api/publications/bye", "DELETE");
+  assert.ok(gallery.includes(`data-id="${publication.id}" data-current="${ing.id}"`));
+  assert.equal((await get("/api/publications/bye", "DELETE")).status, 428);
+  const del = await app.request("/api/publications/bye", {
+    method: "DELETE", headers: { "If-Match": `"${publication.id}:${ing.id}"` },
+  });
   assert.equal(del.status, 200);
   assert.equal(((await del.json()) as { revisions: number }).revisions, 1);
   assert.equal((await get("/p/bye")).status, 404);

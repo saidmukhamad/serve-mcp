@@ -8,6 +8,7 @@ export const KINDS = [
   "csv",
   "text",
   "static-folder",
+  "project",
   "binary",
 ] as const;
 
@@ -67,11 +68,41 @@ export interface Publication {
   pinned: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Current project slug. Membership belongs to a publication, not an individual file. */
+  project?: string;
+  /** URL segment inside this project. The publication slug remains global. */
+  projectSegment?: string;
+  projectPinned?: boolean;
+  memberCount?: number;
+  liveCount?: number;
+  lastChange?: string;
+  revision: number;
   kind?: ArtifactKind;
   /** Context of the latest revision, when loaded via listPublications. */
   context?: SourceContext;
   /** Whether the latest revision serves live from its source path. */
   live?: boolean;
+}
+
+export interface ProjectMember {
+  publicationId: string;
+  slug: string;
+  title: string;
+  description?: string;
+  artifactId: string;
+  revision: number;
+  updatedAt: string;
+  kind: ArtifactKind;
+  filename: string;
+  live: boolean;
+  pinned: boolean;
+}
+
+export interface ProjectManifest {
+  version: 1;
+  slug: string;
+  change: string;
+  members: ProjectMember[];
 }
 
 export interface Config {

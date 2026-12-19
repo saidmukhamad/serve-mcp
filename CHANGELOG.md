@@ -4,7 +4,15 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- Project publications with searchable members, local pins and a revision for each committed change. Assignments preserve existing member links and dates.
+- Project discovery, publishing and batch organization via MCP and CLI. The SQLite upgrade leaves existing publications ungrouped.
+
 ### Changed
+- Project member previews use nested URLs across the shelf, MCP and CLI. Existing flat links and former project paths redirect to the current preview.
+- HTTP deletion requires an `If-Match` header with the publication and revision IDs. MCP deletion accepts an optional `expectedLatestArtifactId`.
+- Text-only MCP results include global slugs, revision IDs, pagination cursors and per-member assignment changes.
+- Directory links in script-disabled previews keep the selected folder revision.
 - Development and CI use Bun for dependency installs and tests. The published CLI still runs on Node.js, and GitHub Actions publishes through npm trusted publishing.
 
 ## [0.0.13] - 2026-12-17
