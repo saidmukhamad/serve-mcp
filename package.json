@@ -26,7 +26,8 @@
   },
   "files": [
     "dist/bin",
-    "dist/src"
+    "dist/src",
+    "skills/publish-artifact/SKILL.md"
   ],
   "engines": {
     "node": ">=22.5.0"

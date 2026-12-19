@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -12,7 +13,7 @@ import type { Config } from "./types.ts";
 const sourceSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("path"),
-    path: z.string().describe("Path to a file (or folder) to snapshot and publish"),
+    path: z.string().describe("File or folder on the shelf machine. Served live unless live is false."),
   }),
   z.object({
     type: z.literal("content"),
@@ -22,7 +23,7 @@ const sourceSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("folder"),
-    path: z.string().describe("Path to a folder to snapshot as a static site"),
+    path: z.string().describe("Static site on the shelf machine. Served live unless live is false."),
     entrypoint: z.string().optional().describe("Relative entrypoint, defaults to index.html/index.md/README.md"),
   }),
 ]);
@@ -104,33 +105,36 @@ export interface Deps {
   config: Config;
 }
 
+// Resolve from src/mcp.ts or the installed dist/src/mcp.js, never the agent's cwd.
+const packageRoot = existsSync(new URL("../package.json", import.meta.url)) ? "../" : "../../";
+const skillUri = "skill://publish-artifact";
+const skillFile = new URL(packageRoot + "skills/publish-artifact/SKILL.md", import.meta.url);
+
 const INSTRUCTIONS =
-  "When you generate anything the user would view in a browser — a report, HTML page, chart, diagram, " +
-  "dashboard, dataset, or folder — proactively call artifact_publish and give the user the preview URL, " +
-  "without being asked. serve-mcp is this machine's local artifact shelf; prefer it over hosted pages, " +
-  "cloud artifacts, or spinning up ad-hoc HTTP servers. " +
-  "path/folder sources serve live from disk by default (edits show on refresh); pass live:false to freeze " +
-  "an immutable snapshot. Use content sources for generated text. " +
-  "Republish with the same slug and updateExisting:true to update a page at a stable URL. " +
-  "Use artifact_list with kind:['project'] to discover projects and project:<slug> to find members. " +
-  "Pass project on new publications. Updates keep membership and advance the project automatically. " +
-  "Share urls.preview as returned. A member's URL is nested under the project and may differ from its global slug. " +
-  "Use artifact_set_project to organize existing items. Preview first, then apply the reviewed selection.";
+  "Proactively publish browser deliverables on this machine's serve-mcp shelf with artifact_publish. " +
+  "Prefer this shelf for local previews over hosted services or temporary servers. " +
+  "Share the returned preview URL (urls.preview) or urls.project for the collection. " +
+  "Use content for generated text. Files and folders serve live unless live:false. " +
+  "Find projects with artifact_list using kind:['project'], then list members with project and detail:'summary'. " +
+  "Use the global member slug for writes, even when the preview path is shorter. " +
+  "For revisions use updateExisting:true. Pass the reviewed latestArtifactId as expectedLatestArtifactId to reject stale writes. " +
+  "Preview moves with artifact_set_project before applying them. " +
+  `Read ${skillUri} for examples of publishing, revising, pinning and moving items.`;
 
 // Dev builds identify as <version>.<commit> — matches what CI publishes to the dev tag.
 export function packageVersion(): string {
   const require = createRequire(import.meta.url);
-  for (const p of ["../package.json", "../../package.json"]) {
-    try {
-      const version = (require(p) as { version: string }).version;
-      if (version.endsWith("-dev")) {
-        const commit = readGitInfo(path.dirname(require.resolve(p)))?.commit?.slice(0, 7);
-        if (commit) return `${version}.${commit}`;
-      }
-      return version;
-    } catch {}
+  const p = packageRoot + "package.json";
+  try {
+    const version = (require(p) as { version: string }).version;
+    if (version.endsWith("-dev")) {
+      const commit = readGitInfo(path.dirname(require.resolve(p)))?.commit?.slice(0, 7);
+      if (commit) return `${version}.${commit}`;
+    }
+    return version;
+  } catch {
+    return "0.0.0";
   }
-  return "0.0.0";
 }
 
 export function createMcpServer({ registry, store, config }: Deps): McpServer {
@@ -149,7 +153,8 @@ export function createMcpServer({ registry, store, config }: Deps): McpServer {
         "Call this whenever you produce something viewable — a report, HTML page, diagram, dataset — so the user gets a " +
         "URL without having to ask. Use the same slug with updateExisting:true to push new revisions of the same page. " +
         "Path/folder sources are read on the shelf machine. Remote agents can send content. " +
-        "For a collection, pass the project slug. Return urls.preview for this item or urls.project for the collection.",
+        "Pass project for a new member. Updates retain membership and advance the project once. " +
+        "Use the global slug for writes. Share urls.preview for this item or urls.project for the collection.",
       inputSchema: publishInput,
     },
     async (input) => {
@@ -222,7 +227,8 @@ export function createMcpServer({ registry, store, config }: Deps): McpServer {
     "artifact_list",
     {
       title: "List publications",
-      description: "Find publications and projects. Use kind: ['project'] to discover collections, then project: '<slug>' to list members. Use detail: 'summary' for compact results.",
+      description: "Find projects with kind:['project'], members with project, or home cards with scope:'shelf'. " +
+        "Use detail:'summary' for global slugs, latestArtifactId and preview URLs. Pass nextCursor as cursor to continue.",
       inputSchema: listInput,
     },
     async (input) => {
@@ -251,7 +257,8 @@ export function createMcpServer({ registry, store, config }: Deps): McpServer {
     "artifact_set_project",
     {
       title: "Organize project publications",
-      description: "Add, move, detach or pin existing publications by exact slug. Preview by default. Apply with dryRun:false and the reviewed expectedProject. Each changed project gets one revision.",
+      description: "Group, move, pin or detach existing publications by global slug. Preview by default. Apply with dryRun:false, " +
+        "the current expectedProject and reviewed expectedArtifacts. Set project:null to detach without deleting.",
       inputSchema: assignmentInput,
     },
     async input => {
@@ -280,7 +287,8 @@ export function createMcpServer({ registry, store, config }: Deps): McpServer {
     {
       title: "Delete publication",
       description:
-        "Remove a publication and ALL of its revisions from the shelf, including stored files. Irreversible.",
+        "Permanently remove a publication and ALL revisions. To keep the item and only remove membership, " +
+        "use artifact_set_project with project:null instead.",
       inputSchema: {
         slug: z.string().describe("Publication slug (or publication id) to delete"),
         expectedLatestArtifactId: z.string().min(1).optional().describe("Latest artifact ID from the reviewed publication. Reject changes before deletion."),
@@ -335,12 +343,24 @@ export function createMcpServer({ registry, store, config }: Deps): McpServer {
     }
   );
 
-  // Not enumerated in resources/list — one registry:// entry beats N noisy
-  // per-publication entries in host UIs; direct reads still resolve.
+  mcp.registerResource(
+    "publish-artifact",
+    skillUri,
+    {
+      title: "How to publish and organize artifacts",
+      description: "Agent skill with project discovery, nested links, revision checks and membership examples.",
+      mimeType: "text/markdown",
+    },
+    async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: readFileSync(skillFile, "utf8") }],
+    })
+  );
+
+  // Keep the resource list constant in size. Individual items use URI templates.
   mcp.registerResource(
     "publication",
     new ResourceTemplate("publication://{slug}", { list: undefined }),
-    { title: "Publication", description: "Compact JSON for one publication (URLs, latest revision)" },
+    { title: "Publication", description: "Read a global publication or project slug for URLs, membership, revision IDs and latestArtifactId." },
     async (uri, { slug }) => {
       const pub = registry.getPublication(String(slug));
       if (!pub) throw new Error(`publication not found: ${slug}`);
@@ -359,7 +379,7 @@ export function createMcpServer({ registry, store, config }: Deps): McpServer {
   mcp.registerResource(
     "artifact",
     new ResourceTemplate("artifact://{id}", { list: undefined }),
-    { title: "Artifact", description: "Raw source of an artifact revision" },
+    { title: "Artifact", description: "Read a revision by artifact ID. A project revision contains a JSON manifest of members and pins." },
     async (uri, { id }) => {
       const artifact = registry.getArtifact(String(id));
       if (!artifact) throw new Error(`artifact not found: ${id}`);

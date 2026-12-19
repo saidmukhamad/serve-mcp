@@ -48,15 +48,19 @@ loginctl enable-linger $USER     # Linux only: keep it alive after you log out
 
 Without this the shelf still works — it just lives and dies with your MCP sessions (details in [Lifecycle](#lifecycle-who-keeps-the-shelf-alive)).
 
-### Proactive publishing
+### Agent instructions and publishing skill
 
-The server's MCP instructions already tell agents to publish viewable output on their own. For the strongest nudge in Claude Code, install the bundled skill — it auto-triggers whenever the agent produces something viewable:
+The server gives agents short instructions at connection time. For complete examples, read **`skill://publish-artifact`** through MCP. The npm package includes the same [publishing skill](skills/publish-artifact/SKILL.md) that the server returns. Clients with resource support can read it without installing a local copy.
+
+To install the matching version as a local skill in Claude Code, run the following after a global npm install. For Codex, use `$HOME/.codex/skills/publish-artifact` as the destination.
 
 ```bash
-mkdir -p ~/.claude/skills/publish-artifact
-curl -fsSL https://raw.githubusercontent.com/saidmukhamad/serve-mcp/main/skills/publish-artifact/SKILL.md \
-  -o ~/.claude/skills/publish-artifact/SKILL.md
+dest="$HOME/.claude/skills/publish-artifact"
+mkdir -p "$dest"
+cp "$(npm root -g)/@saidmukhamad/serve-mcp/skills/publish-artifact/SKILL.md" "$dest/"
 ```
+
+Reconnect after upgrading. Check for `artifact_set_project` and the `project` input on `artifact_publish` before publishing a grouped item. A stale connection can silently ignore newer inputs. If the client only exposes tools, use their descriptions and the workflow below.
 
 ## How it works
 
@@ -85,13 +89,22 @@ Pause writers. Back up the registry using SQLite's backup API and save the artif
 
 ## The tools
 
+For a member at `/p/study/report`, share the URL returned by the server and keep the global slug `study-report` for writes.
+
+| Intent | MCP call |
+|---|---|
+| Find a member | `artifact_list` with `{"project":"study","query":"report","detail":"summary"}` |
+| Publish the first member | `artifact_publish` with a source, `slug`, `project` and `createProjectName` when creating the project |
+| Revise the same item | `artifact_publish` with a source, the same `slug`, `updateExisting: true` and the reviewed `expectedLatestArtifactId` |
+| Move, pin or detach existing items | `artifact_set_project` with their global slugs. Preview first, then apply the reviewed batch |
+
 ### `artifact_publish`
 
 ```jsonc
 {
   "source": { "type": "path", "path": "./report.md" },   // or content / folder
   "title": "Training run explanation",
-  "slug": "training-run-explanation",                     // stable /p/<slug>; generated if omitted
+  "slug": "training-run-explanation",                     // global identifier, generated if omitted
   "updateExisting": true,                                 // add a revision; false = conflict on an existing slug
   "live": true,                                           // default for path/folder: edits show on refresh; false = frozen snapshot
   "tags": ["ml", "report"],
@@ -99,7 +112,7 @@ Pause writers. Back up the registry using SQLite's backup API and save the artif
 }
 ```
 
-Returns the preview URL, a raw URL, an MCP `resource_link`, and structured `artifact`/`publication` objects. Publications are stable slots; every publish is an immutable revision at `/p/:slug/r/:artifactId`.
+Returns the preview URL, a raw URL, an MCP `resource_link`, and structured `artifact`/`publication` objects. Every publish records a revision at `<preview URL>/r/:artifactId`. A live revision can serve changed bytes. Use `live: false` to freeze file contents.
 
 Use `project` for a new member and `createProjectName` to explicitly create a missing project. On update, an omitted project keeps the current membership. Supply `expectedLatestArtifactId` to reject stale writes. Grouped results include `urls.project` and a project summary.
 
@@ -131,7 +144,16 @@ Detach members before deleting a project. A nonempty project cannot be deleted.
 
 ### Resources
 
-Only `registry://publications` (JSON list of everything on the shelf) appears in `resources/list`, so host UIs stay clean no matter how many publications exist. Two more resolve when read directly (tool results link to them): `publication://<slug>` (compact JSON) and `artifact://<id>` (raw source of a revision).
+`resources/list` advertises two fixed entries. Individual publications and artifacts are available through `resources/templates/list` and direct reads.
+
+| URI for `resources/read` | Result |
+|---|---|
+| `skill://publish-artifact` | The bundled agent guide in Markdown, including project examples |
+| `registry://publications` | Full JSON registry including projects and their members |
+| `publication://study-report` | Metadata for the global slug including `project`, `previewUrl`, `latestArtifactId` and `revisions` |
+| `artifact://<id>` | Source of a revision. For a project, read its `latestArtifactId` to get the JSON manifest with member and revision IDs and pins |
+
+For example, an MCP client can request the installed skill with `{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"skill://publish-artifact"}}`.
 
 ## Multi-agent port discovery
 

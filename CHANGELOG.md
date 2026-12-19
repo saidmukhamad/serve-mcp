@@ -5,6 +5,7 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- The npm package includes the publishing skill. Agents can discover and read the same Markdown through `skill://publish-artifact` over stdio or HTTP.
 - Project publications with searchable members, local pins and a revision for each committed change. Assignments preserve existing member links and dates.
 - Project discovery, publishing and batch organization via MCP and CLI. The SQLite upgrade leaves existing publications ungrouped.
 

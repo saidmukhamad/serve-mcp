@@ -99,7 +99,7 @@ test("artifact_publish + artifact_list + resources round trip", async () => {
 
   const resources = await client.listResources();
   const uris = resources.resources.map((r) => r.uri);
-  assert.deepEqual(uris, ["registry://publications"], "only the registry is enumerated");
+  assert.deepEqual(uris.sort(), ["registry://publications", "skill://publish-artifact"]);
 
   const read = await client.readResource({ uri: "publication://a-note" });
   const doc = JSON.parse((read.contents[0] as { text: string }).text);
@@ -112,6 +112,41 @@ test("artifact_publish + artifact_list + resources round trip", async () => {
 
   await client.close();
   cleanup();
+});
+
+test("the published skill is discoverable and its examples work against the advertised tools", async (t) => {
+  const { client, registry, cleanup } = await connect();
+  t.after(async () => { await client.close(); cleanup(); });
+  const { resources } = await client.listResources();
+  const skill = resources.find(r => r.uri === "skill://publish-artifact")!;
+  assert.equal(skill.mimeType, "text/markdown");
+  assert.ok(client.getInstructions()?.includes(skill.uri));
+  const { contents } = await client.readResource({ uri: skill.uri });
+  assert.ok("text" in contents[0]);
+  const body = contents[0].text;
+  assert.equal(typeof body, "string");
+  assert.equal(body, fs.readFileSync(new URL("../skills/publish-artifact/SKILL.md", import.meta.url), "utf8"));
+  const examples = Array.from(String(body).matchAll(/```json\n([\s\S]*?)\n```/g), m => JSON.parse(m[1]));
+  const [publish, move] = examples;
+  const first = await client.callTool({ name: "artifact_publish", arguments: publish });
+  assert.equal(first.isError ?? false, false);
+  const { publication, urls } = first.structuredContent as unknown as PublishStructured;
+  assert.equal(publication.slug, "study-report");
+  assert.equal(new URL(urls.preview).pathname, "/p/study/report");
+  await client.callTool({ name: "artifact_publish", arguments: {
+    project: "archive", createProjectName: "Archive", slug: "archived-note", source: publish.source,
+  } });
+  const preview = await client.callTool({ name: "artifact_set_project", arguments: move });
+  assert.equal(preview.isError ?? false, false);
+  assert.equal(registry.getPublication(publication.slug)?.project, "study");
+  const applied = await client.callTool({ name: "artifact_set_project", arguments: {
+    ...move, dryRun: false, expectedArtifacts: { [publication.slug]: publication.revisions[0] },
+  } });
+  assert.equal(applied.isError ?? false, false);
+  const member = registry.getPublication(publication.slug)!;
+  assert.equal(member.project, "archive");
+  assert.equal(member.projectPinned, true);
+  assert.deepEqual(member.revisions, publication.revisions);
 });
 
 test("artifact_delete removes publication, revisions, and files", async () => {
