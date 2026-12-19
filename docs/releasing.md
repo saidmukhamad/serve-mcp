@@ -11,7 +11,7 @@
 
 ## How authentication works
 
-The `package` job tests, builds and packs the CLI on a GitHub-hosted runner. The `publish` job downloads that tarball on a fresh runner. Only this job has `id-token: write`, so dependency installs and tests run without publishing credentials.
+The `package` job installs from `bun.lock` with `bun ci`, runs the tests under Bun and Node, then compiles the CLI and creates a tarball with `npm pack`. The `publish` job downloads that tarball on a fresh runner. Only this job has `id-token: write`, so dependency installs and tests run without publishing credentials.
 
 When `npm publish` runs, the npm CLI requests an OpenID Connect (OIDC) token from GitHub. npm checks the repository and workflow against the package's [trusted publisher](https://docs.npmjs.com/trusted-publishers/), then issues a short-lived credential. npm also records provenance linking the public package to the GitHub Actions run. No npm secret is needed in GitHub.
 
@@ -40,7 +40,7 @@ npm trust github @saidmukhamad/serve-mcp --repository saidmukhamad/serve-mcp \
 
 ## Publish a stable release
 
-1. Run `npm version patch --no-git-tag-version` for a patch release. This also turns `0.0.14-dev` into `0.0.14`. Update `CHANGELOG.md` and commit it with `package.json` and `package-lock.json`.
+1. Run `bun pm version patch --no-git-tag-version` for a patch release. This also turns `0.0.14-dev` into `0.0.14`. Update `CHANGELOG.md` and commit it with `package.json`. A version bump alone leaves `bun.lock` unchanged.
 2. Once the release commit is on `main`, check out that commit with a clean working tree. Push just its version tag.
 
    ```sh

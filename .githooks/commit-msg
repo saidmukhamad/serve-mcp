@@ -1,5 +1,5 @@
 #!/bin/sh
-# Enforces conventional commit prefixes. Wired up by `npm install` (prepare script).
+# Enforces conventional commit prefixes. Wired up by `bun install` (prepare script).
 # See docs/releasing.md for the main and v* pushes that trigger npm publishing.
 msg=$(head -1 "$1")
 

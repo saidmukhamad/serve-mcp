@@ -20,6 +20,7 @@
     "url": "https://github.com/saidmukhamad/serve-mcp/issues"
   },
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "bin": {
     "serve-mcp": "dist/bin/serve-mcp.js"
   },
@@ -34,13 +35,14 @@
     "access": "public"
   },
   "scripts": {
-    "start": "node bin/serve-mcp.ts serve",
-    "mcp": "node bin/serve-mcp.ts mcp",
+    "start": "bun bin/serve-mcp.ts serve",
+    "mcp": "bun bin/serve-mcp.ts mcp",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "npm run typecheck && node --test \"test/*.test.ts\"",
+    "test": "bun run typecheck && bun test",
+    "test:node": "node --test \"test/*.test.ts\"",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
-    "prepublishOnly": "node -e \"const v=require('./package.json').version; if(v.includes('-dev')&&process.env.npm_config_tag!=='dev'){console.error('refusing to publish '+v+' to latest — run npm version patch first (CI ships -dev builds to the dev tag)');process.exit(1)}\" && npm run build"
+    "prepublishOnly": "node -e \"const v=require('./package.json').version; if(v.includes('-dev')&&process.env.npm_config_tag!=='dev'){console.error('refusing to publish '+v+' to latest — run bun pm version patch --no-git-tag-version first (CI ships -dev builds to the dev tag)');process.exit(1)}\" && bun run build"
   },
   "dependencies": {
     "@hono/mcp": "^0.3.0",

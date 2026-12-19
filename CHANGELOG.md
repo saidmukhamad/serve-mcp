@@ -4,6 +4,9 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- Development and CI use Bun for dependency installs and tests. The published CLI still runs on Node.js, and GitHub Actions publishes through npm trusted publishing.
+
 ## [0.0.13] - 2026-12-17
 
 ### Fixed

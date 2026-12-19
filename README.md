@@ -197,14 +197,19 @@ Env vars (`SERVE_MCP_HOST`, `SERVE_MCP_PORT`, `SERVE_MCP_BASE_URL`, `SERVE_MCP_D
 
 ## Development
 
+Use [Bun](https://bun.com/docs/installation) 1.5.0 for development. CI reads the pinned version from `package.json` and runs `bun ci` to install exactly what's in `bun.lock`.
+
 ```bash
-npm install
-npm test          # typecheck + node:test — core, http, mcp round-trip
-npm start         # HTTP server
-npm run build     # tsc -> dist/
+bun install
+bun run start      # HTTP server
+bun run mcp        # MCP over stdio
+bun test           # Fast test run
+bun run test       # Typecheck and run the Bun tests
+bun run test:node  # Run the same tests under Node
+bun run build      # Compile TypeScript into dist/
 ```
 
-Written in TypeScript; dev and tests run `.ts` directly via Node's native type stripping. The published package runs on **Node ≥ 22.5** (built-in `node:sqlite`); developing needs **Node ≥ 22.18** (type stripping).
+The published CLI targets Node.js 22.5+ and doesn't require Bun. Use Node 22.18+ or 24 for the Node test suite, which runs the TypeScript sources directly.
 
 See [CHANGELOG.md](CHANGELOG.md) for changes and [Releasing to npm](docs/releasing.md) for trusted publishing, stable releases (`@latest`) and development builds (`@dev`).
 

@@ -216,6 +216,7 @@ test("static folder serving with traversal protection", async () => {
   const css = await get(`/frame/${ing.id}/sub/style.css`);
   assert.equal(css.status, 200);
   assert.match(css.headers.get("content-type")!, /text\/css/);
+  assert.equal(await css.text(), "body{color:red}");
 
   const evil = await get(`/frame/${ing.id}/..%2f..%2fregistry.sqlite`);
   assert.equal(evil.status, 404);
@@ -326,6 +327,7 @@ test("sandboxed folder apps can fetch their own files without becoming same-orig
 
   const external = await app.request(`/frame/${ing.id}/data.json?raw`, { headers: { Origin: "https://example.com" } });
   assert.equal(external.headers.get("access-control-allow-origin"), null);
+  assert.deepEqual(await external.json(), { ok: true });
   const api = await app.request("/api/publications", { headers: { Origin: "null" } });
   assert.equal(api.headers.get("access-control-allow-origin"), null);
   assert.doesNotMatch(await (await get("/p/fetch-app")).text(), /allow-same-origin/);
