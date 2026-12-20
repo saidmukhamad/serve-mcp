@@ -4,6 +4,8 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.0.14] - 2026-12-20
+
 ### Added
 - The npm package includes the publishing skill. Agents can discover and read the same Markdown through `skill://publish-artifact` over stdio or HTTP.
 - Project publications with searchable members, local pins and a revision for each committed change. Assignments preserve existing member links and dates.
