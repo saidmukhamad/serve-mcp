@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       channel: ${{ steps.release.outputs.channel }}
+      notes: ${{ steps.release.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +37,9 @@ jobs:
               echo "::error::Expected a stable version and a matching Git tag (package.json has $version)"
               exit 1
             fi
+            node .github/release-notes.mjs > "$RUNNER_TEMP/notes.md"
+            # Keep multiline Markdown in a single workflow output.
+            echo "notes=$(jq -Rs . < "$RUNNER_TEMP/notes.md")" >> "$GITHUB_OUTPUT"
             echo "channel=latest" >> "$GITHUB_OUTPUT"
           elif [[ "$version" == *-dev ]]; then
             npm version "$version.$(git rev-parse --short HEAD)" --no-git-tag-version
@@ -87,3 +91,23 @@ jobs:
         run: npm publish ./package.tgz --access public --tag dev
       - if: needs.package.outputs.channel == 'latest'
         run: npm publish ./package.tgz --access public
+
+  github-release:
+    needs: [package, publish]
+    if: github.ref_type == 'tag' && needs.package.outputs.channel == 'latest'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the tagged changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: ${{ fromJSON(needs.package.outputs.notes) }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists."
+            exit 0
+          fi
+          printf '%s' "$NOTES" | gh release create "$GITHUB_REF_NAME" \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file -

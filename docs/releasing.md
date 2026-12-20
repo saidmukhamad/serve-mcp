@@ -1,17 +1,19 @@
-# Releasing to npm
+# Releasing to npm and GitHub
 
-[release.yml](../.github/workflows/release.yml) publishes `@saidmukhamad/serve-mcp` from GitHub Actions. A Git tag selects a commit. An npm dist-tag selects the version people install.
+Write the release notes once in [CHANGELOG.md](../CHANGELOG.md). On a stable tag, [release.yml](../.github/workflows/release.yml) publishes `@saidmukhamad/serve-mcp` to npm, then creates a [GitHub Release](https://github.com/saidmukhamad/serve-mcp/releases) with the matching changelog entry.
 
 | Push | Version in `package.json` | Result |
 | --- | --- | --- |
-| Git tag `v0.0.14` | `0.0.14` | Publishes `0.0.14` as `latest` |
-| Git tag `v0.0.14` | Anything else | Fails before publishing |
-| `main` | `0.0.14-dev` | Publishes `0.0.14-dev.<short-sha>` as `dev` |
-| `main` | `0.0.14` | Skips publishing |
+| Git tag `v0.0.16` | `0.0.16` | npm `latest` and a GitHub Release |
+| Git tag `v0.0.16` | Anything else | Fails before publishing |
+| `main` | `0.0.16-dev` | Publishes `0.0.16-dev.<short-sha>` to npm as `dev` only |
+| `main` | `0.0.16` | Skips publishing |
 
 ## How authentication works
 
 The `package` job installs from `bun.lock` with `bun ci`, runs the tests under Bun and Node, then compiles the CLI and creates a tarball with `npm pack`. The `publish` job downloads that tarball on a fresh runner. Only this job has `id-token: write`, so dependency installs and tests run without publishing credentials.
+
+Only the final `github-release` job has `contents: write`. It uses the built-in GitHub token, requires the existing tag and leaves existing releases untouched.
 
 When `npm publish` runs, the npm CLI requests an OpenID Connect (OIDC) token from GitHub. npm checks the repository and workflow against the package's [trusted publisher](https://docs.npmjs.com/trusted-publishers/), then issues a short-lived credential. npm also records provenance linking the public package to the GitHub Actions run. No npm secret is needed in GitHub.
 
@@ -40,7 +42,7 @@ npm trust github @saidmukhamad/serve-mcp --repository saidmukhamad/serve-mcp \
 
 ## Publish a stable release
 
-1. Run `bun pm version patch --no-git-tag-version` for a patch release. This also turns `0.0.14-dev` into `0.0.14`. Update `CHANGELOG.md` and commit it with `package.json`. A version bump alone leaves `bun.lock` unchanged.
+1. Run `bun pm version patch --no-git-tag-version` for a patch release. Move the changes under a single matching heading in `CHANGELOG.md`, for example `## [0.0.16] - YYYY-MM-DD`. Describe what users can do and any upgrade steps. Preview the GitHub Release body with `node .github/release-notes.mjs`. Missing, duplicate or empty entries stop the release before npm publishing. Commit the changelog with `package.json`.
 2. Once the release commit is on `main`, check out that commit with a clean working tree. Push just its version tag.
 
    ```sh
@@ -49,7 +51,7 @@ npm trust github @saidmukhamad/serve-mcp --repository saidmukhamad/serve-mcp \
    git push origin "$tag"
    ```
 
-3. Check the [release run](https://github.com/saidmukhamad/serve-mcp/actions/workflows/release.yml) and run `npm view @saidmukhamad/serve-mcp dist-tags`. The npm version page should link to the build through its provenance.
+3. Check the [release run](https://github.com/saidmukhamad/serve-mcp/actions/workflows/release.yml), verify the GitHub Release text and run `npm view @saidmukhamad/serve-mcp dist-tags`. npm may take a few minutes to make the package available.
 
 To publish development builds, commit a version ending in `-dev` and push to `main`. CI adds the commit suffix in its own checkout. Stable installs stay on `latest`.
 
@@ -59,5 +61,6 @@ Review the package's publishing access. npm recommends requiring 2FA and disallo
 
 ## Troubleshooting
 
+- **GitHub Release failed after npm succeeded** — Rerun only the failed `github-release` job. Keep the existing tag and npm version.
 - **Authentication fails** — Check the publisher fields, direct publish permission and expiry. A local dry run cannot validate GitHub's identity. If the version is still unpublished, fix the settings and rerun the failed publish job.
 - **The tag predates this workflow** — [Rerunning its original build](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) uses the old commit and workflow. Cut a fresh version from a commit that includes the new workflow. Keep existing tags in place.
