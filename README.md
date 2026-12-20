@@ -57,7 +57,7 @@ serve-mcp upgrade --check   # compare the installed version with npm latest
 serve-mcp upgrade           # install and verify a newer stable release
 ```
 
-**First upgrade from 0.0.14 or earlier** — run `npm install -g @saidmukhamad/serve-mcp@latest` once a release with this command is available.
+**Upgrading from 0.0.14 or earlier?** Run `npm install -g @saidmukhamad/serve-mcp@latest` once. The `upgrade` command is available starting with 0.0.15.
 
 The check also works from a checkout. An upgrade only replaces the CLI under the active `npm root -g`. It skips downgrades and leaves running processes and shelf data alone.
 
