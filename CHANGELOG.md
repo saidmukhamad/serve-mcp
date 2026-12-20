@@ -4,6 +4,9 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- `serve-mcp upgrade` installs and verifies a newer stable release for global npm users. Use `--check` to compare versions without installing.
+
 ## [0.0.14] - 2026-12-20
 
 ### Added

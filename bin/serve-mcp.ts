@@ -21,6 +21,7 @@ import {
   uninstallService,
 } from "../src/service.ts";
 import { captureContext } from "../src/provenance.ts";
+import { upgrade } from "../src/upgrade.ts";
 
 const USAGE = `serve-mcp — local MCP-controlled artifact shelf
 
@@ -31,6 +32,8 @@ Usage:
   serve-mcp config [<key> [<value>]]          show or set config (host, port, baseUrl, stripScripts)
   serve-mcp restart                           restart the shelf / apply config changes
                                               (alias: apply)
+  serve-mcp version                           show the installed version
+  serve-mcp upgrade [--check]                 upgrade a global npm install or only check for updates
   serve-mcp serve [--port <p>] [--host <h>]   run the HTTP preview server
   serve-mcp publish <path> [opts]             publish a file/folder from the CLI
   serve-mcp list [--shelf | --project <slug>] [--kind <kind>] [--query <text>]
@@ -66,7 +69,7 @@ let [cmdArg, ...rest] = process.argv.slice(2);
 let cmd = cmdArg ?? (process.stdin.isTTY ? "status" : "mcp");
 const COMMANDS = new Set([
   "mcp", "serve", "publish", "list", "project", "status", "service", "config",
-  "restart", "apply", "version", "--version", "-v", "help", "--help",
+  "restart", "apply", "upgrade", "version", "--version", "-v", "help", "--help",
 ]);
 // `serve-mcp ./report.md` / `serve-mcp .` — a bare path publishes it.
 if (cmdArg && !COMMANDS.has(cmdArg) && fs.existsSync(cmdArg)) {
@@ -325,6 +328,26 @@ switch (cmd) {
         console.log(`file: ${configFilePath(config.dataDir)}`);
         for (const k of CONFIG_KEYS) console.log(`${k} = ${effective[k]}`);
       }
+    }
+    break;
+  }
+
+  case "upgrade": {
+    try {
+      const { values } = parseArgs({
+        args: rest,
+        options: { check: { type: "boolean" }, help: { type: "boolean", short: "h" } },
+      });
+      if (values.help) {
+        console.log(`Usage: serve-mcp upgrade [--check]
+Upgrade the global npm installation to the latest stable version.
+--check  Show versions without installing anything.`);
+      } else {
+        console.log(upgrade({ current: packageVersion(), bin: process.argv[1]!, check: !!values.check }));
+      }
+    } catch (err) {
+      console.error(`[serve-mcp] ${(err as Error).message}`);
+      process.exitCode = 1;
     }
     break;
   }
