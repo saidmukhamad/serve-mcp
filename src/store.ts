@@ -8,7 +8,7 @@ export class ArtifactStore {
   readonly root: string;
 
   constructor(dataDir: string) {
-    this.root = path.join(dataDir, "artifacts");
+    this.root = path.resolve(dataDir, "artifacts");
     fs.mkdirSync(this.root, { recursive: true });
   }
 

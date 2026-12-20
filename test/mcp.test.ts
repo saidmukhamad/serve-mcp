@@ -99,7 +99,7 @@ test("artifact_publish + artifact_list + resources round trip", async () => {
 
   const resources = await client.listResources();
   const uris = resources.resources.map((r) => r.uri);
-  assert.deepEqual(uris, ["registry://publications"], "only the registry is enumerated");
+  assert.deepEqual(uris.sort(), ["registry://publications", "skill://publish-artifact"]);
 
   const read = await client.readResource({ uri: "publication://a-note" });
   const doc = JSON.parse((read.contents[0] as { text: string }).text);
@@ -112,6 +112,41 @@ test("artifact_publish + artifact_list + resources round trip", async () => {
 
   await client.close();
   cleanup();
+});
+
+test("the published skill is discoverable and its examples work against the advertised tools", async (t) => {
+  const { client, registry, cleanup } = await connect();
+  t.after(async () => { await client.close(); cleanup(); });
+  const { resources } = await client.listResources();
+  const skill = resources.find(r => r.uri === "skill://publish-artifact")!;
+  assert.equal(skill.mimeType, "text/markdown");
+  assert.ok(client.getInstructions()?.includes(skill.uri));
+  const { contents } = await client.readResource({ uri: skill.uri });
+  assert.ok("text" in contents[0]);
+  const body = contents[0].text;
+  assert.equal(typeof body, "string");
+  assert.equal(body, fs.readFileSync(new URL("../skills/publish-artifact/SKILL.md", import.meta.url), "utf8"));
+  const examples = Array.from(String(body).matchAll(/```json\n([\s\S]*?)\n```/g), m => JSON.parse(m[1]));
+  const [publish, move] = examples;
+  const first = await client.callTool({ name: "artifact_publish", arguments: publish });
+  assert.equal(first.isError ?? false, false);
+  const { publication, urls } = first.structuredContent as unknown as PublishStructured;
+  assert.equal(publication.slug, "study-report");
+  assert.equal(new URL(urls.preview).pathname, "/p/study/report");
+  await client.callTool({ name: "artifact_publish", arguments: {
+    project: "archive", createProjectName: "Archive", slug: "archived-note", source: publish.source,
+  } });
+  const preview = await client.callTool({ name: "artifact_set_project", arguments: move });
+  assert.equal(preview.isError ?? false, false);
+  assert.equal(registry.getPublication(publication.slug)?.project, "study");
+  const applied = await client.callTool({ name: "artifact_set_project", arguments: {
+    ...move, dryRun: false, expectedArtifacts: { [publication.slug]: publication.revisions[0] },
+  } });
+  assert.equal(applied.isError ?? false, false);
+  const member = registry.getPublication(publication.slug)!;
+  assert.equal(member.project, "archive");
+  assert.equal(member.projectPinned, true);
+  assert.deepEqual(member.revisions, publication.revisions);
 });
 
 test("artifact_delete removes publication, revisions, and files", async () => {
@@ -137,3 +172,79 @@ test("artifact_delete removes publication, revisions, and files", async () => {
   cleanup();
 });
 
+
+test("agents can discover, preview assignment and publish one revision into a project", async (t) => {
+  const { client, cleanup } = await connect();
+  t.after(async () => {
+    await client.close();
+    cleanup();
+  });
+  const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+  const source = { type: "content", filename: "plan.md", content: "# Plan" };
+  await call("artifact_publish", { source, slug: "plan" });
+  const batch = { project: "shelf", slugs: ["plan"], createProjectName: "Shelf", expectedProject: null };
+  const preview = await call("artifact_set_project", batch);
+  assert.equal((preview.structuredContent as { dryRun: boolean }).dryRun, true);
+  const lookup = () => call("artifact_list", { kind: ["project"], detail: "summary" });
+  assert.match(JSON.stringify((await lookup()).content), /No matches/);
+  const result = await call("artifact_set_project", { ...batch, dryRun: false });
+  assert.match(JSON.stringify(result.structuredContent), /\/p\/shelf/);
+  const discovered = (await lookup()).structuredContent as {
+    publications: { memberCount: number; revisions?: string[] }[];
+  };
+  assert.equal(discovered.publications[0].memberCount, 1);
+  assert(!discovered.publications[0].revisions);
+  const history = await client.readResource({ uri: "publication://shelf" });
+  const doc = JSON.parse((history.contents[0] as { text: string }).text);
+  assert.equal(doc.kind, "project");
+  assert.equal(doc.revision, 1);
+  const updated = await call("artifact_publish", { source, slug: "plan", updateExisting: true });
+  const info = updated.structuredContent as { project: { revision: number }; urls: { project: string; preview: string } };
+  assert.equal(info.project.revision, 2);
+  assert.match(info.urls.project, /\/p\/shelf$/);
+  assert.equal(info.urls.preview, info.urls.project + "/plan");
+  const member = await client.readResource({ uri: "publication://plan" });
+  assert.equal(JSON.parse((member.contents[0] as { text: string }).text).previewUrl, info.urls.preview);
+  const compact = await call("artifact_list", { project: "shelf", detail: "summary" });
+  assert.match(JSON.stringify(compact.structuredContent), /\/p\/shelf\/plan"/);
+  const members = await call("artifact_list", { project: "shelf" });
+  assert.match(JSON.stringify(members.structuredContent), /"projectPinned":false/);
+  const root = await call("artifact_list", { scope: "shelf" });
+  assert.doesNotMatch(JSON.stringify(root.structuredContent), /"slug":"plan"/);
+  const stale = await call("artifact_publish", { source, slug: "plan", project: "wrong", updateExisting: true });
+  assert.equal(stale.isError, true);
+  assert.match(JSON.stringify(stale.content), /PROJECT_MISMATCH/);
+  const reject = await call("artifact_delete", { slug: "shelf" });
+  assert.equal(reject.isError, true);
+  assert.match(JSON.stringify(reject.content), /PROJECT_NOT_EMPTY/);
+});
+
+test("text-only agents can page, review moves and reject stale deletions", async (t) => {
+  const { client, cleanup } = await connect();
+  t.after(async () => { await client.close(); cleanup(); });
+  const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+  const text = (result: Awaited<ReturnType<typeof call>>) => (result.content as { text: string }[])[0].text;
+  const source = { type: "content", filename: "guide.md", content: "# Guide" };
+  const params = { source, slug: "docs-guide", project: "docs", createProjectName: "Docs" };
+  const first = await call("artifact_publish", params);
+  const id = (first.structuredContent as { artifact: { id: string } }).artifact.id;
+  const page = text(await call("artifact_list", { limit: 1, orderBy: "title" }));
+  assert.match(page, /cursor="1"/);
+  const second = text(await call("artifact_list", { limit: 1, orderBy: "title", cursor: "1" }));
+  assert.doesNotMatch(second, /cursor=/);
+  assert.match(page + second, /slug=docs-guide/);
+  assert.ok((page + second).includes("latestArtifactId=" + id));
+  const preview = text(await call("artifact_set_project", {
+    slugs: ["docs-guide"], expectedProject: "docs", project: "handbook",
+    createProjectName: "Handbook", pinnedSlugs: ["docs-guide"],
+  }));
+  assert.match(preview, /Preview/);
+  assert.match(preview, /Create project handbook/);
+  assert.ok(preview.includes("docs-guide · docs → handbook · pinned · " + id));
+  const updated = await call("artifact_publish", { ...params, updateExisting: true });
+  assert.equal(updated.isError ?? false, false);
+  const stale = await call("artifact_delete", { slug: "docs-guide", expectedLatestArtifactId: id });
+  assert.equal(stale.isError, true);
+  assert.match(text(stale), /changed|STALE_REVISION/);
+  assert.match(text(await call("artifact_list", { project: "docs" })), /slug=docs-guide/);
+});

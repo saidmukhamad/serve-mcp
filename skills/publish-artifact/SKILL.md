@@ -1,17 +1,55 @@
 ---
 name: publish-artifact
-description: Publish HTML, Markdown, CSV, JSON, or a folder to the local serve-mcp artifact shelf and give the user a browser URL. Use whenever you produce a report, chart, diagram, dashboard, mockup, static site, or any file the user would want to view in a browser — without being asked.
-when_to_use: When you write or generate an .html/.md/.csv/.json file, build anything visual, or the user asks to "see", "view", "open", "share", or "preview" something.
-allowed-tools: mcp__serve-mcp__artifact_publish
+description: Use serve-mcp to publish browser previews of reports, HTML, Markdown, data or folders, revise an existing preview, or organize shelf publications into projects. Use when producing a viewable deliverable or when the user asks for a preview, link or project.
+allowed-tools: mcp__serve-mcp__artifact_publish mcp__serve-mcp__artifact_list mcp__serve-mcp__artifact_set_project
 ---
 
-When you generate content the user will want to look at, publish it with the
-`mcp__serve-mcp__artifact_publish` tool and reply with the preview URL it returns.
+Publish viewable deliverables on the local serve-mcp shelf and share the preview URL. Prefer the shelf over temporary web servers or hosted copies for local previews. Use the connected server's tool names. Examples below use the short MCP names.
 
-- File or folder on disk: `{ "source": { "type": "path", "path": "<absolute path>" } }` —
-  served live by default, so later edits show on refresh; pass `"live": false` to freeze a snapshot.
-- Generated text: `{ "source": { "type": "content", "content": "...", "filename": "report.md" } }`.
-- Updating the same page: reuse the `slug` with `"updateExisting": true` — the URL stays stable.
+## Find the right target
 
-Do not start ad-hoc HTTP servers or create hosted/cloud artifacts for local viewing —
-the shelf is the machine's one gallery, shared by every agent on it.
+- **Discover projects** with `artifact_list({"kind":["project"],"detail":"summary"})`. Use `{"scope":"shelf"}` for top-level cards. An unscoped list includes individual members.
+- **Look up an existing item** with `artifact_list({"project":"study","query":"report","detail":"summary"})`. Check the shelf, global `slug`, current `project` and `latestArtifactId`. Pass `nextCursor` as `cursor` with the same filters to continue.
+- **Check project support** if the client lacks `artifact_set_project` or the `project` field on `artifact_publish`. Older connections can silently ignore project fields. Reconnect to the updated server before a project write. Standalone publishing still works.
+
+## Publish or revise
+
+For generated text, call `artifact_publish` with inline content. This example creates the first member of a new project.
+
+```json
+{
+  "project": "study",
+  "createProjectName": "Study",
+  "slug": "study-report",
+  "source": {"type": "content", "filename": "report.md", "content": "# First results"}
+}
+```
+
+- **Existing project** — omit `createProjectName`. Use it only to create a project intentionally. Omit both project fields for a new standalone item.
+- **Local file or site** — use `{"type":"path","path":"/absolute/report.md"}` or `{"type":"folder","path":"/absolute/site"}` as `source`. Paths resolve on the server machine and serve live by default. Set `live: false` on the publish request to preserve the bytes. A disk edit alone does not advance project history.
+- **Another revision** — reuse the member’s global `slug` with `updateExisting: true` and set `expectedLatestArtifactId` to the reviewed ID. Omit `project` to retain membership. Republishing advances the project once. After a stale result or uncertain write, re-read the item before retrying.
+- **Share** `urls.preview` for the item or `urls.project` for the collection. For a member shown at `/p/study/report`, the write slug may be `study-report`. Use the returned URL and slug verbatim.
+
+## Organize published items
+
+To move a report from `study` to an existing `archive` project and pin it there, preview with `artifact_set_project`.
+
+```json
+{
+  "slugs": ["study-report"],
+  "expectedProject": "study",
+  "project": "archive",
+  "pinnedSlugs": ["study-report"],
+  "dryRun": true
+}
+```
+
+Check each proposed move, pin and revision. To apply the intended changes, repeat with `dryRun: false` and `expectedArtifacts` mapping every selected slug to its reviewed `latestArtifactId`. Use separate batches for different current parents.
+
+- **Add a standalone item** with `expectedProject: null`.
+- **Change pins in place** by setting both project fields to the current parent. List just the selected members to pin in `pinnedSlugs`. An empty array unpins the selection.
+- **Detach** with `project: null` and the current `expectedProject`. Omit `pinnedSlugs`. The publication and its history survive. `artifact_delete` removes all revisions and requires explicit deletion intent.
+
+## Read without publishing
+
+Use `publication://study-report` for current metadata and `artifact://<latestArtifactId>` for its source. For project history, read `publication://study` and open an artifact ID from `revisions` to inspect the recorded member IDs and pins.

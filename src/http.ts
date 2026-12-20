@@ -7,8 +7,10 @@ import { sendFile } from "./send-file.ts";
 import { advertiseHost, baseUrlOf } from "./config.ts";
 import { isCgnat, resolveTailnetDnsName } from "./tailnet.ts";
 import { writeServerInfo } from "./server-info.ts";
-import { artifactWithUrls, publicationWithUrls } from "./registry.ts";
-import type { Artifact } from "./types.ts";
+import { artifactWithUrls, publicationPath, publicationSummary, publicationWithUrls, RegistryError } from "./registry.ts";
+import { KINDS, type Artifact } from "./types.ts";
+import { z } from "zod";
+import { projectPage } from "./project-ui.ts";
 import {
   renderArtifact,
   renderMarkdown,
@@ -30,12 +32,20 @@ import { createRequire } from "node:module";
 
 const MERMAID_JS = createRequire(import.meta.url).resolve("mermaid/dist/mermaid.min.js");
 import { StreamableHTTPTransport } from "@hono/mcp";
-import { createMcpServer, packageVersion, type Deps } from "./mcp.ts";
+import { assignmentInput, createMcpServer, packageVersion, type Deps } from "./mcp.ts";
 
 export type { Deps };
 
 const SHELL_CSP =
   "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'self'; connect-src 'self'";
+
+const assignment = z.object(assignmentInput).strict();
+const listQuery = z.object({
+  q: z.string().optional(), project: z.string().min(1).optional(),
+  scope: z.enum(["shelf","all"]).optional(), kind: z.enum(KINDS).optional(),
+  detail: z.enum(["summary","full"]).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50), cursor: z.string().optional(),
+});
 
 function send(c: Context, body: string | Buffer, contentType: string) {
   c.header("Content-Type", contentType);
@@ -45,6 +55,16 @@ function send(c: Context, body: string | Buffer, contentType: string) {
 export function createApp({ registry, store, config }: Deps): Hono {
   const app = new Hono();
   const base = () => baseUrlOf(config);
+  app.onError((error, c) => {
+    if (error instanceof RegistryError) {
+      const status = error.code.endsWith("NOT_FOUND") ? 404
+        : error.code === "STALE_REVISION" && c.req.method === "DELETE" ? 412
+        : error.code.startsWith("INVALID") ? 400 : 409;
+      return c.json({ error: error.message, code: error.code }, status);
+    }
+    console.error(error);
+    return c.text("Internal server error", 500);
+  });
 
   const artifactHasMermaid = (artifact: Artifact) =>
     (artifact.kind === "markdown" || artifact.kind === "mdx") &&
@@ -61,33 +81,52 @@ export function createApp({ registry, store, config }: Deps): Hono {
   });
 
   app.get("/", (c) => {
-    const q = c.req.query("q") || undefined;
-    const { publications } = registry.listPublications({ query: q, limit: 200 });
+    const q = c.req.query("q")?.trim() || undefined;
+    const { publications, nextCursor } = registry.listPublications({
+      query: q, scope: q ? "all" : "shelf", limit: 200, cursor: c.req.query("cursor")
+    });
     c.header("Content-Security-Policy", SHELL_CSP);
-    return c.html(galleryPage(publications, q));
+    return c.html(galleryPage(publications, q, nextCursor));
   });
 
-  // All preview URLs share revision validation and folder-path handling.
-  app.on("GET", ["/p/:slug", "/p/:slug/f/*", "/p/:slug/r/:artifactId", "/p/:slug/r/:artifactId/f/*"], (c) => {
-    const pub = registry.getPublication(c.req.param("slug"));
+  // /p/<slug>[/<member>][/r/<artifact>][/f/<path>]. Parse only the route
+  // prefix so the folder's escaped path (including any r/ or f/) stays intact.
+  app.on("GET", ["/p/:slug", "/p/:slug/*"], (c) => {
+    const url = new URL(c.req.url);
+    const slug = c.req.param("slug");
+    const tail = url.pathname.split("/").slice(3);
+    const member = tail[0] && tail[0] !== "r" && tail[0] !== "f" ? tail.shift() : undefined;
+    const pub = member ? registry.resolveMember(slug, member) : registry.getPublication(slug);
     if (!pub) return c.text("publication not found", 404);
-    const revisionId = c.req.param("artifactId");
+    let revisionId: string | undefined;
+    if (tail[0] === "r") {
+      tail.shift();
+      revisionId = tail.shift();
+      if (!revisionId) return c.text("revision not found", 404);
+    }
     const artifact = registry.getArtifact(revisionId ?? pub.latestArtifactId);
     if (!artifact || artifact.publicationId !== pub.id) return c.text("revision not found", 404);
-    const url = new URL(c.req.url);
-    const segments = url.pathname.split("/");
-    const folderIndex = revisionId ? 5 : 3;
-    const subpath = segments[folderIndex] === "f" ? segments.slice(folderIndex + 1).join("/") : undefined;
+    const root = publicationPath(pub) + (revisionId ? "/r/" + encodeURIComponent(revisionId) : "");
+    if (tail.length && tail[0] !== "f" && !(tail.length === 1 && tail[0] === "")) {
+      return c.text("not found", 404);
+    }
+    let subpath = tail[0] === "f" && artifact.kind === "static-folder" ? tail.slice(1).join("/") : undefined;
     if (subpath !== undefined) {
-      if (artifact.kind !== "static-folder") return c.redirect(`/p/${pub.slug}${revisionId ? `/r/${revisionId}` : ""}`);
       let rel: string;
       try { rel = decodeURIComponent(subpath); }
       catch { return c.text("invalid path", 400); }
       const entry = store.statFolderPath(artifact.id, rel || ".");
       if (!entry) return c.text("not found", 404);
-      if (entry.type === "dir" && subpath && !subpath.endsWith("/")) return c.redirect(`${url.pathname}/${url.search}`);
+      if (entry.type === "dir" && subpath && !subpath.endsWith("/")) subpath += "/";
+    }
+    const canonical = root + (subpath !== undefined && (subpath || !pub.project) ? "/f/" + subpath : "");
+    if (url.pathname !== canonical) {
+      // Members can move again. Don't permanently cache their current owner.
+      c.header("Cache-Control", "no-store");
+      return c.redirect(canonical + url.search, 302);
     }
     c.header("Content-Security-Policy", SHELL_CSP);
+    if (artifact.kind === "project") return c.html(projectPage(pub, artifact, registry.projectView(artifact), !!revisionId));
     return c.html(shellPage(pub, artifact, shellSandbox(artifact), { subpath, isRevision: !!revisionId, search: url.search }));
   });
 
@@ -95,6 +134,10 @@ export function createApp({ registry, store, config }: Deps): Hono {
     const artifact = registry.getArtifact(c.req.param("artifactId"));
     if (!artifact) return c.text("artifact not found", 404);
     if (artifact.kind === "static-folder") return c.redirect(`/frame/${artifact.id}/`);
+    if (artifact.kind === "project") {
+      const pub = registry.getPublication(artifact.publicationId);
+      return pub ? c.redirect(`/p/${pub.slug}/r/${artifact.id}`) : c.text("publication not found", 404);
+    }
     const raw = store.readSource(artifact.id, artifact.filename);
     if ((artifact.kind === "markdown" || artifact.kind === "mdx") && hasMermaid(raw.toString("utf8"))) {
       const nonce = randomUUID();
@@ -132,12 +175,16 @@ export function createApp({ registry, store, config }: Deps): Hono {
           return serveFolderFile(c, candidate, artifact);
         }
       }
-      const owner = registry.getPublication(artifact.publicationId);
+      const scripts = allowsScripts(artifact, config);
+      const owner = scripts ? null : registry.getPublication(artifact.publicationId);
+      // Without the navigation bridge, directory links open the top-level
+      // preview. Keep them on the exact artifact that supplied the listing.
+      const topBase = owner ? `${publicationPath(owner)}/r/${artifact.id}/f` : undefined;
       const { body, contentType } = docShell(
         artifact.title,
-        listingHtml(rel, store.listFolder(artifact.id, rel === "" ? "." : rel), !allowsScripts(artifact, config) && owner ? `/p/${owner.slug}/f` : undefined)
+        listingHtml(rel, store.listFolder(artifact.id, rel === "" ? "." : rel), topBase)
       );
-      return send(c, allowsScripts(artifact, config) ? withNavigationBridge(body) : body, contentType);
+      return send(c, scripts ? withNavigationBridge(body) : body, contentType);
     }
     return serveFolderFile(c, entry.abs, artifact);
   });
@@ -185,19 +232,41 @@ export function createApp({ registry, store, config }: Deps): Hono {
   });
 
   app.get("/api/publications", (c) => {
+    const parsed = listQuery.safeParse(c.req.query());
+    if (!parsed.success) return c.json({ error: "Invalid list options" }, 400);
+    const { q, scope, project, kind, detail, limit, cursor } = parsed.data;
     const { publications, nextCursor } = registry.listPublications({
-      query: c.req.query("q") || undefined,
-      limit: Number(c.req.query("limit") ?? 50),
-      cursor: c.req.query("cursor") || undefined,
+      query: q, scope, project, kind: kind ? [kind] : undefined, limit, cursor,
+      tags: c.req.queries("tag"),
     });
     return c.json({
-      publications: publications.map((p) => publicationWithUrls(p, base())),
+      publications: publications.map((p) => detail === "summary" ? publicationSummary(p, base()) : publicationWithUrls(p, base())),
       nextCursor,
+      shelfUrl: base(),
     });
   });
 
+  app.put("/api/publications/:slug/project", async c => {
+    if (c.req.header("content-type")?.split(";")[0].trim() !== "application/json") {
+      return c.json({ error: "Use application/json" }, 415);
+    }
+    const params = await c.req.json().catch(() => null);
+    if (!params || typeof params !== "object" || Array.isArray(params)) return c.json({ error: "Invalid request" }, 400);
+    const parsed = assignment.safeParse({ dryRun: false, ...params, slugs: [c.req.param("slug")] });
+    if (!parsed.success) return c.json({ error: "Check the project name and selection" }, 400);
+    return c.json(registry.setProject(parsed.data));
+  });
+
   app.delete("/api/publications/:slug", (c) => {
-    const ids = registry.deletePublication(c.req.param("slug"));
+    const slug = c.req.param("slug");
+    const condition = c.req.header("If-Match");
+    if (!condition) {
+      if (!registry.getPublication(slug)) return c.json({ error: "publication not found" }, 404);
+      return c.json({ error: 'Refresh before deleting. Supply If-Match: "<id>:<latestArtifactId>".' }, 428);
+    }
+    const match = /^"([\w-]+):([\w-]+)"$/.exec(condition);
+    if (!match) return c.json({ error: "Expected a single publication and revision in If-Match" }, 400);
+    const ids = registry.deletePublication(slug, { id: match[1], latestArtifactId: match[2] });
     if (!ids) return c.json({ error: "publication not found" }, 404);
     for (const id of ids) store.remove(id);
     return c.json({ deleted: c.req.param("slug"), revisions: ids.length });
@@ -210,7 +279,7 @@ export function createApp({ registry, store, config }: Deps): Hono {
 
   app.get("/vendor/navigation.js", (c) => send(c, FRAME_NAVIGATION_JS, "text/javascript; charset=utf-8"));
 
-  app.get("/healthz", (c) => c.json({ ok: true, name: "serve-mcp", version: packageVersion() }));
+  app.get("/healthz", (c) => c.json({ ok: true, name: "serve-mcp", version: packageVersion(), features: ["projects"] }));
 
   // MCP over HTTP: lets other machines add this shelf as an MCP server
   // (claude mcp add --transport http shelf <baseUrl>/mcp). Stateless — one

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import fs from "node:fs";
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -14,10 +15,16 @@ test("MCP over HTTP: remote client publishes and reads via /mcp", async () => {
   const client = new Client({ name: "remote-agent", version: "0" });
   await client.connect(transport);
 
+  const skill = (await client.listResources()).resources.find(r => r.uri === "skill://publish-artifact")!;
+  const guide = await client.readResource({ uri: skill.uri });
+  assert.equal(guide.contents[0].mimeType, "text/markdown");
+  assert.ok("text" in guide.contents[0]);
+  assert.equal(guide.contents[0].text, fs.readFileSync(new URL("../skills/publish-artifact/SKILL.md", import.meta.url), "utf8"));
+
   const tools = await client.listTools();
   assert.deepEqual(
     tools.tools.map((t) => t.name).sort(),
-    ["artifact_delete", "artifact_list", "artifact_publish"]
+    ["artifact_delete", "artifact_list", "artifact_publish", "artifact_set_project"]
   );
 
   const pub = await client.callTool({

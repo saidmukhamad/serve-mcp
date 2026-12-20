@@ -1,9 +1,11 @@
+import { publicationMenu, MENU_CSS, MENU_SCRIPT } from "./publication-menu.ts";
+import { publicationPath as previewPath } from "./registry.ts";
 import os from "node:os";
 import path from "node:path";
 import type { Artifact, Publication, SourceContext } from "./types.ts";
 import { escapeHtml, htmlDoc } from "./render.ts";
 
-const UI_CSS = `
+export const UI_CSS = `
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -56,9 +58,13 @@ const UI_CSS = `
   body.shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   .shell header.bar { flex-wrap: nowrap; gap: 0.5rem; padding: 0.35rem 0.7rem; flex-shrink: 0; }
   .shell header.bar h1 { flex: 1; font-size: 0.9rem; }
+  .shell .parent { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; font-size: .9rem; }
+  .shell .parent:hover { text-decoration: underline; }
   .shell header.bar > :not(h1) { flex-shrink: 0; }
   .revision-select { max-width: 10rem; font: inherit; font-size: 0.82rem; }
-  .preview-info { min-width: 16rem; max-width: min(28rem, 90vw); padding: 0.7rem; font-size: 0.82rem; }
+  .revision-picker { display: inline-flex; position: relative; }
+  .revision-picker .compact { display: none; }
+  .preview-info { overflow-y:auto; max-height:calc(100dvh - 3.5rem); min-width:min(16rem,90vw); max-width: min(28rem, 90vw); padding: 0.7rem; font-size: 0.82rem; }
   .preview-info p { margin: 0.3rem 0; overflow-wrap: anywhere; }
   .shell header.bar > .route-bar { display: flex; flex: 0 1 20ch; min-width: 4rem; margin: 0; }
   .route-bar input { width: 100%; min-width: 0; font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -78,9 +84,18 @@ const UI_CSS = `
     .card { flex-wrap: wrap; padding: 0.75rem 0.85rem; }
     .card .side { margin-left: 0; width: 100%; justify-content: flex-start;
                   flex-wrap: wrap; flex-shrink: 1; row-gap: 0.3rem; }
-    .shell .revision-select { max-width: 6.75rem; }
+    /* Keep the native menu and accessible option names, including Latest. */
+    .revision-picker .revision-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
+    .revision-picker .compact { display: inline-flex; align-items: center; gap: .55rem; line-height: 1.35; pointer-events: none; }
+    .revision-picker .compact::after { content: ''; width: .34rem; height: .34rem; border: solid currentColor;
+                                       border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); }
+    .revision-select:focus-visible + .compact { outline: 2px solid Highlight; outline-offset: 1px; }
+    .shell header.bar > .route-bar { flex:0 1 18vw; min-width:2rem }
+    .shell header.bar:has(.route-bar:focus-within) h1 {display:none}
+    .shell header.bar > .route-bar:focus-within {flex:1}
     .shell .route-bar input { font-size: 16px; }
     .shell .live { display: none; }
+    .shell .parent span, .shell .divider { display: none; }
     .shell header.bar { gap: 0.35rem; }
     .shell header.bar .btn { padding: 0.25rem 0.45rem; }
   }
@@ -131,7 +146,7 @@ function provenanceBits(context: SourceContext | undefined): string[] {
   return bits;
 }
 
-function relTime(iso: string): string {
+export function relTime(iso: string): string {
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
@@ -145,14 +160,14 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// With topBase (/p/<slug>/f) links navigate the top window, so the address bar
+// With topBase (<preview>/r/<artifact>/f) links navigate the top window, so the address bar
 // tracks the folder position and reload/share lands on the same place.
 export function listingHtml(
   rel: string,
   entries: { name: string; isDir: boolean; sizeBytes: number }[],
   topBase?: string
 ): string {
-  const prefix = rel === "" || rel === "/" ? "" : rel.endsWith("/") ? rel : `${rel}/`;
+  const prefix = rel.split("/").filter(Boolean).map(part => encodeURIComponent(part) + "/").join("");
   const link = (href: string, label: string) =>
     topBase !== undefined
       ? `<a target="_top" href="${escapeHtml(href)}">${label}</a>`
@@ -173,10 +188,13 @@ export function listingHtml(
   return `<ul class="listing">${up}${items}</ul>`;
 }
 
-export function galleryPage(pubs: Publication[], q?: string): string {
+export function galleryPage(pubs: Publication[], q?: string, nextCursor?: string): string {
   const pinned = pubs.filter((p) => p.pinned);
   const rest = pubs.filter((p) => !p.pinned);
   const card = (p: Publication) => {
+    const description = p.kind === "project"
+      ? `${p.memberCount} publication${p.memberCount === 1 ? "" : "s"}` + (p.liveCount ? ` · ${p.liveCount} live` : "")
+      : p.description;
     const meta = [
       ...provenanceBits(p.context),
       p.tags.map((t) => `<span class="tag">#${escapeHtml(t)}</span>`).join(" "),
@@ -185,23 +203,17 @@ export function galleryPage(pubs: Publication[], q?: string): string {
       .join(" · ");
     return `
     <div class="card">
-      <a class="cover" href="/p/${escapeHtml(p.slug)}" aria-label="Open ${escapeHtml(p.title)}"></a>
+      <a class="cover" href="${escapeHtml(previewPath(p))}" aria-label="Open ${escapeHtml(p.title)}"></a>
       <div style="min-width:0">
         <span class="title">${escapeHtml(p.title)}</span>
-        ${p.description ? `<div class="desc">${escapeHtml(p.description)}</div>` : ""}
+        ${description ? `<div class="desc">${escapeHtml(description)}</div>` : ""}
         ${meta ? `<div class="prov">${meta}</div>` : ""}
       </div>
       <div class="side">
         ${p.live ? `<span class="badge live" title="serves from the source path — edits show">live</span>` : ""}
         <span class="badge">${escapeHtml(p.kind ?? "")}</span>
-        <span class="muted">${p.revisions.length} rev · ${relTime(p.updatedAt)}</span>
-        <details class="menu">
-          <summary aria-label="More actions">⋯</summary>
-          <div class="menu-items">
-            <a href="/raw/${escapeHtml(p.latestArtifactId)}">Raw</a>
-            <button class="danger" data-del="${escapeHtml(p.slug)}">Delete</button>
-          </div>
-        </details>
+        <span class="muted" title="${escapeHtml(p.updatedAt)}">${p.revision} rev · ${relTime(p.updatedAt)}</span>
+        ${publicationMenu(p)}
       </div>
     </div>`;
   };
@@ -212,22 +224,47 @@ export function galleryPage(pubs: Publication[], q?: string): string {
     <span class="muted">${pubs.length} publication${pubs.length === 1 ? "" : "s"}</span></header>
   <main class="gallery">
     <form class="search" method="get" action="/"><input name="q" placeholder="Search artifacts…" value="${escapeHtml(q ?? "")}"></form>
-    ${pubs.length === 0 ? `<div class="empty muted">Nothing published yet. Agents publish with the <code>artifact_publish</code> MCP tool.</div>` : ""}
+    ${pubs.length === 0 ? `<div class="empty muted">${q ? "No matching publications." : "Nothing published yet. Agents publish with the <code>artifact_publish</code> MCP tool."}</div>` : ""}
     ${pinned.length ? section("Pinned", pinned) + section("Recent", rest) : rest.map(card).join("\n")}
+    ${nextCursor ? `<a class="btn" href="/?cursor=${nextCursor}&amp;q=${encodeURIComponent(q ?? "")}">More publications →</a>` : ""}
   </main>
-  <script>
-    document.addEventListener("click", (e) => {
-      for (const d of document.querySelectorAll("details.menu[open]")) {
-        if (!d.contains(e.target)) d.removeAttribute("open");
-      }
-      const b = e.target.closest("[data-del]");
-      if (b && confirm('Delete "' + b.dataset.del + '" and all its revisions?')) {
-        fetch("/api/publications/" + b.dataset.del, { method: "DELETE" })
-          .then((r) => (r.ok ? location.reload() : alert("delete failed")));
-      }
+  <script>${MENU_SCRIPT}</script>`;
+  return htmlDoc("serve-mcp · artifact shelf", UI_CSS + MENU_CSS, body);
+}
+
+export function revisionPicker(label: string, options: string, selected: number): string {
+  return `<span class="revision-picker">
+    <select id="revision" class="btn revision-select" aria-label="${escapeHtml(label)}">${options}</select>
+    <span class="btn compact" aria-hidden="true">r${selected}</span>
+  </span>`;
+}
+
+export const COPY_URL_SCRIPT = `
+    document.getElementById('copy-url').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(location.href);
+        else {
+          const input = document.createElement('textarea');
+          input.value = location.href;
+          document.body.append(input);
+          input.select();
+          const copied = document.execCommand('copy');
+          input.remove();
+          if (!copied) throw new Error('copy failed');
+        }
+        button.textContent = '✓';
+      } catch { button.textContent = '!'; }
+      setTimeout(() => button.textContent = '⧉', 1200);
     });
-  </script>`;
-  return page("serve-mcp · artifact shelf", body);
+`;
+
+export function shortTitle(title: string, project: string) {
+  const prefix = project + " · ", suffix = " · " + project;
+  const value = title.toLowerCase();
+  if (value.startsWith(prefix.toLowerCase())) return title.slice(prefix.length) || title;
+  if (value.endsWith(suffix.toLowerCase())) return title.slice(0, -suffix.length) || title;
+  return title;
 }
 
 export function shellPage(
@@ -237,7 +274,7 @@ export function shellPage(
   opts: { isRevision?: boolean; subpath?: string; search?: string } = {}
 ): string {
   const folder = artifact.kind === "static-folder";
-  const publicationPath = `/p/${encodeURIComponent(pub.slug)}`;
+  const publicationPath = previewPath(pub);
   const revisionPath = (id: string) => `${publicationPath}/r/${encodeURIComponent(id)}`;
   const shellBase = opts.isRevision ? revisionPath(artifact.id) : publicationPath;
   const suffix = (opts.subpath !== undefined ? `/f/${opts.subpath}` : "") + (opts.search ?? "");
@@ -249,17 +286,22 @@ export function shellPage(
     ).reverse(),
   ].join("");
   const info = [
+    `<p><strong>${escapeHtml(pub.title)}</strong></p>`,
     `<p>${escapeHtml(artifact.kind)} · ${relTime(artifact.createdAt)}</p>`,
+    pub.project ? `<a href="/p/${escapeHtml(pub.project)}">Project · ${escapeHtml(pub.project)}</a>` : "",
     pub.description ? `<p>${escapeHtml(pub.description)}</p>` : "",
     ...provenanceBits(artifact.context).map((bit) => `<p>${bit}</p>`),
     `<a href="/raw/${escapeHtml(artifact.id)}">Raw</a>`,
   ].join("");
   const body = `
   <header class="bar">
-    <a href="/" title="back to shelf" aria-label="Back to shelf">←</a>
-    <h1 title="${escapeHtml(pub.title)}">${escapeHtml(pub.title)}</h1>
+    ${pub.project
+      ? `<a class="parent" href="/p/${escapeHtml(pub.project)}" title="Back to ${escapeHtml(pub.project)}" aria-label="Back to project ${escapeHtml(pub.project)}">←<span> ${escapeHtml(pub.project)}</span></a>
+         <span class="divider muted" aria-hidden="true">/</span>`
+      : '<a href="/" title="back to shelf" aria-label="Back to shelf">←</a>'}
+    <h1 title="${escapeHtml(pub.title)}">${escapeHtml(pub.project ? shortTitle(pub.title, pub.project) : pub.title)}</h1>
     ${artifact.live ? `<span class="badge live" title="serves from the source path — edits show">live</span>` : ""}
-    ${pub.revisions.length > 1 || opts.isRevision ? `<select id="revision" class="btn revision-select" aria-label="Revision">${revisionOptions}</select>` : ""}
+    ${pub.revisions.length > 1 || opts.isRevision ? revisionPicker("Revision", revisionOptions, pub.revisions.indexOf(artifact.id) + 1) : ""}
   ${folder ? `<form id="route" class="route-bar" data-base="${escapeHtml(shellBase)}">
     <input id="folder-path" aria-label="Folder path" title="Edit path and press Enter to open" value="${escapeHtml(`/${opts.subpath ?? ""}${opts.search ?? ""}`)}" spellcheck="false" autocomplete="off">
   </form>` : ""}
@@ -284,7 +326,8 @@ export function shellPage(
       try { url = new URL(event.data.href); } catch { return; }
       if (url.origin !== location.origin || !url.pathname.startsWith(framePrefix)) return;
       const path = '/' + url.pathname.slice(framePrefix.length) + url.search + url.hash;
-      const href = route.dataset.base + '/f' + path;
+      const href = route.dataset.base + (${!!pub.project} && url.pathname === framePrefix
+        ? url.search + url.hash : '/f' + path);
       if (new URL(href, location.origin).href !== location.href) history.replaceState(history.state, '', href);
       pathInput.value = path;
       currentPath = path;
@@ -306,23 +349,7 @@ export function shellPage(
       if (target.origin !== location.origin) return;
       location.assign(route.dataset.base + '/f' + target.pathname + target.search + target.hash);
     });
-    document.getElementById('copy-url').addEventListener('click', async (event) => {
-      const button = event.currentTarget;
-      try {
-        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(location.href);
-        else {
-          const input = document.createElement('textarea');
-          input.value = location.href;
-          document.body.append(input);
-          input.select();
-          const copied = document.execCommand('copy');
-          input.remove();
-          if (!copied) throw new Error('copy failed');
-        }
-        button.textContent = '✓';
-      } catch { button.textContent = '!'; }
-      setTimeout(() => button.textContent = '⧉', 1200);
-    });
+    ${COPY_URL_SCRIPT}
   </script>`;
   return page(pub.title, body, 'class="shell"');
 }
