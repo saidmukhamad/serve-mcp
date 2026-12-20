@@ -4,6 +4,15 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-20
+
+### Changed
+- The [quickstart](https://github.com/saidmukhamad/serve-mcp/blob/v0.0.16/README.md#quickstart) now walks you through connecting an agent, publishing a preview and organizing reports into projects. The [reference](https://github.com/saidmukhamad/serve-mcp/blob/v0.0.16/docs/reference.md) covers services, configuration, migration and the MCP and HTTP APIs.
+- Stable releases now appear on GitHub after npm publishing succeeds. GitHub Actions uses the matching changelog entry as the release notes.
+
+### Upgrading
+Run `serve-mcp upgrade` from 0.0.15. On 0.0.14 or earlier, run `npm install -g @saidmukhamad/serve-mcp@latest` once. This release leaves the CLI and shelf behavior unchanged.
+
 ## [0.0.15] - 2026-12-20
 
 ### Added
