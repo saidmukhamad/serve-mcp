@@ -48,6 +48,23 @@ loginctl enable-linger $USER     # Linux only: keep it alive after you log out
 
 Without this the shelf still works — it just lives and dies with your MCP sessions (details in [Lifecycle](#lifecycle-who-keeps-the-shelf-alive)).
 
+### Upgrading
+
+For a global npm installation, run these commands on the shelf machine.
+
+```bash
+serve-mcp upgrade --check   # compare the installed version with npm latest
+serve-mcp upgrade           # install and verify a newer stable release
+```
+
+**Upgrading from 0.0.14 or earlier?** Run `npm install -g @saidmukhamad/serve-mcp@latest` once. The `upgrade` command is available starting with 0.0.15.
+
+The check also works from a checkout. An upgrade only replaces the CLI under the active `npm root -g`. It skips downgrades and leaves running processes and shelf data alone.
+
+- If the service uses this installation, run `serve-mcp service restart`. If you run `serve-mcp serve` manually, stop and start it again.
+- Reconnect MCP clients. For clients using npx, use `npx -y @saidmukhamad/serve-mcp@latest mcp`. Refresh any [copied skill](#agent-instructions-and-publishing-skill) separately.
+- For a linked checkout or local dependency, update that copy using Git or the project's package manager.
+
 ### Agent instructions and publishing skill
 
 The server gives agents short instructions at connection time. For complete examples, read **`skill://publish-artifact`** through MCP. The npm package includes the same [publishing skill](skills/publish-artifact/SKILL.md) that the server returns. Clients with resource support can read it without installing a local copy.
