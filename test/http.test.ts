@@ -31,6 +31,9 @@ test("gallery, shell, frame, raw, api", async () => {
   assert.match(shellHtml, /sandbox="[^"]*"/, "iframe must be sandboxed");
   assert.doesNotMatch(shellHtml, /allow-scripts/, "no scripts without opt-in");
   assert.ok(shell.headers.get("content-security-policy"));
+  assert.ok(shellHtml.includes(`id="frame-link" href="/frame/${ing.id}"`));
+  assert.ok(shellHtml.includes(`href="/raw/${ing.id}"`));
+  assert.doesNotMatch(shellHtml, /aria-label="(Directory|Publisher|Session|Repository)"/);
 
   const frame = await get(`/frame/${ing.id}`);
   assert.equal(frame.status, 200);
@@ -111,11 +114,15 @@ test("shell and gallery show description and git provenance", async () => {
 
   const shell = await (await get("/p/prov-report")).text();
   assert.match(shell, /Weekly numbers/);
-  assert.match(shell, /<code>\/home\/dev\/proj\/<\/code> <span class="branch">\(main\)<\/span>/, "fish-style dir (branch)");
-  assert.match(shell, /<a href="https:\/\/github\.com\/acme\/widgets" target="_blank" rel="noopener">github\.com\/acme\/widgets<\/a>/);
+  assert.ok(shell.includes('<code title="/home/dev/proj/">/home/dev/proj/</code>'));
+  assert.ok(shell.includes('<code>main</code>'));
+  assert.ok(shell.includes('href="https://github.com/acme/widgets" target="_blank" rel="noopener"'));
+  assert.ok(shell.includes('<span>acme/widgets</span>'));
+  assert.ok(!shell.includes('id="session-id"'));
 
   const gallery = await (await get("/")).text();
   assert.match(gallery, /Weekly numbers/);
+  assert.ok(gallery.includes('<code>/home/dev/proj/</code> <span class="branch">(main)</span>'));
   assert.match(gallery, /github\.com\/acme\/widgets/);
   cleanup();
 });
@@ -452,6 +459,8 @@ test("folder paths keep revisions, queries, escaping and directory semantics", a
 
   const suffix = "/f/docs/a%20%231.html?mode=wide&x=1";
   const shell = await (await get(`/p/routes/r/${old.id}${suffix}`)).text();
+  assert.ok(shell.includes(`id="frame-link" href="/frame/${old.id}/docs/a%20%231.html?mode=wide&amp;x=1"`));
+  assert.ok(shell.includes(`href="/raw/${old.id}"`));
   assert.match(shell, new RegExp(`src="/frame/${old.id}/docs/a%20%231.html\\?mode=wide&amp;x=1"`));
   assert.match(shell, new RegExp(`data-base="/p/routes/r/${old.id}"`));
   assert.match(shell, /value="\/docs\/a%20%231.html\?mode=wide&amp;x=1"/);
@@ -486,6 +495,7 @@ test("preview controls navigate within the publication and copy the current deep
     revision: element("revision"),
     "folder-path": input,
     "copy-url": element("copy-url"),
+    "frame-link": { href: "" },
   };
   let assigned = "", copied = "";
   const location = { origin: "http://shelf.test", href: "http://shelf.test/p/controls/f/docs/?q=one#section", hash: "#section", assign: (url: string) => { assigned = url; } };
@@ -494,6 +504,7 @@ test("preview controls navigate within the publication and copy the current deep
     window: { addEventListener() {} }, location, URL, navigator: { clipboard: { writeText: async (url: string) => { copied = url; } } }, setTimeout: () => {},
   });
   assert.equal(frame.src, `/frame/${ing.id}/#section`);
+  assert.equal(controls["frame-link"].href, frame.src);
   input.value = "/docs/AGENT-LICENSE.html?mode=wide#terms";
   handlers.get("route:submit")!({ preventDefault() {} });
   assert.equal(assigned, `/p/controls/r/${ing.id}/f/docs/AGENT-LICENSE.html?mode=wide#terms`);

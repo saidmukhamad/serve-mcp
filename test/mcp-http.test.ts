@@ -54,7 +54,10 @@ test("MCP over HTTP: remote client publishes and reads via /mcp", async () => {
 
   const preview = await fetch(`${started.baseUrl}/p/remote-note`);
   assert.equal(preview.status, 200);
-  assert.match(await preview.text(), /Antigravity · example/);
+  const html = await preview.text();
+  assert.ok(html.includes("<b>Antigravity</b>"));
+  assert.ok(html.includes('class="model" title="example">example</span>'));
+  assert.ok(!html.includes('id="copy-session"'));
 
   const read = await client.readResource({ uri: "publication://remote-note" });
   const doc = JSON.parse((read.contents[0] as { text: string }).text);

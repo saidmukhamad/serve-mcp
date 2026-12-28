@@ -69,8 +69,12 @@ test("local resume commands require valid session IDs", () => {
 test("copying the session writes the resume command while the displayed ID stays unchanged", async () => {
   const handlers = new Map<string, (event: unknown) => Promise<void>>();
   const command = "agy --conversation " + first;
+  const icon = {};
+  let reset!: () => void;
+  let restored: unknown;
   const button = {
-    dataset: { command }, textContent: "⧉",
+    dataset: { command }, textContent: "", firstElementChild: icon,
+    replaceChildren(child: unknown) { restored = child; },
     addEventListener: (name: string, handler: (event: unknown) => Promise<void>) => handlers.set(name, handler),
   };
   const label = { textContent: first };
@@ -79,12 +83,14 @@ test("copying the session writes the resume command while the displayed ID stays
   runInNewContext(COPY_URL_SCRIPT, {
     document: { getElementById: (id: keyof typeof elements) => elements[id] },
     navigator: { clipboard: { writeText: async (value: string) => { copied = value; } } },
-    setTimeout() {},
+    setTimeout(callback: () => void) { reset = callback; },
   });
   await handlers.get("click")!({ currentTarget: button });
   assert.equal(copied, command);
   assert.equal(label.textContent, first);
   assert.equal(button.textContent, "✓");
+  reset();
+  assert.equal(restored, icon);
 });
 
 test("CLI links stay private by default and opt-in previews only expose the selected ID", async t => {
@@ -116,7 +122,11 @@ test("CLI links stay private by default and opt-in previews only expose the sele
     const body = await res.text();
     assert.ok(!body.includes(first) && !body.includes(second));
     assert.doesNotMatch(body, /id="copy-session"|Open session|serve-mcp:\/\//);
-    if (url === "/" || url === "/p/release") assert.ok(body.includes("Claude Code · example-model"));
+    if (url === "/") assert.ok(body.includes("Claude Code · example-model"));
+    if (url === "/p/release") {
+      assert.ok(body.includes("<b>Claude Code</b>"));
+      assert.ok(body.includes('class="model" title="example-model">example-model</span>'));
+    }
   }
   deps.config.showSessionIds = true;
   for (const [url, id, other] of [["/p/release", second, first], ["/p/release/r/" + a, first, second]] as const) {
@@ -125,6 +135,9 @@ test("CLI links stay private by default and opt-in previews only expose the sele
     const html = await preview.text();
     assert.ok(html.includes(">" + id + "</code>"));
     assert.ok(!html.includes(other));
+    const selected = id === first ? a : b;
+    assert.ok(html.includes(`id="frame-link" href="/frame/${selected}"`));
+    assert.ok(html.includes(`href="/raw/${selected}"`));
     assert.match(html, /aria-label="Copy resume command"/);
     const command = html.match(/id="copy-session" data-command="([^"]+)"/)?.[1];
     assert.equal(command, (id === first ? "codex resume " : "claude --resume ") + id);

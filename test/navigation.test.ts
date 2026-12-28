@@ -65,6 +65,7 @@ test("wrapper mirrors runtime routes, reloads them and rejects unrelated message
     "folder-path": pathInput,
     revision: node("revision"),
     "copy-url": node("copy"),
+    "frame-link": { href: "" },
   };
   const frame = { src: `http://shelf.test/frame/${ing.id}/`, contentWindow: {} };
   const location = {
@@ -91,6 +92,7 @@ test("wrapper mirrors runtime routes, reloads them and rejects unrelated message
   report(`http://shelf.test/frame/${ing.id}/docs/guide.html?mode=wide#terms`);
   assert.equal(outer.href, `http://shelf.test${shellBase}/f/docs/guide.html?mode=wide#terms`);
   assert.equal(pathInput.value, "/docs/guide.html?mode=wide#terms");
+  assert.equal(controls["frame-link"].href, `/frame/${ing.id}/docs/guide.html?mode=wide#terms`);
   const reloadedDocument = await (await app.request(outer.pathname + outer.search)).text();
   assert.match(reloadedDocument, new RegExp(`src="/frame/${ing.id}/docs/guide.html\\?mode=wide"`));
   const actualFrame = await app.request(`/frame/${ing.id}/docs/guide.html?mode=wide`);
@@ -111,6 +113,7 @@ test("wrapper mirrors runtime routes, reloads them and rejects unrelated message
   report("javascript:alert(1)");
   handlers.get("message")!({ source: frame.contentWindow, data: null });
   assert.equal(replacements, count);
+  assert.equal(controls["frame-link"].href, `/frame/${ing.id}/#/stream/shapes`);
   assert.equal(outer.hash, "#/stream/shapes");
   const root = await (await app.request(`/frame/${ing.id}/`)).text();
   assert.ok(root.indexOf('/vendor/navigation.js') < root.indexOf('app()'), "bridge must observe early app redirects");
