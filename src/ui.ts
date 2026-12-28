@@ -268,7 +268,7 @@ export const COPY_URL_SCRIPT = `
     }
     document.getElementById('copy-url').addEventListener('click', event => copyText(event.currentTarget, location.href));
     document.getElementById('copy-session')?.addEventListener('click', event =>
-      copyText(event.currentTarget, document.getElementById('session-id').textContent));
+      copyText(event.currentTarget, event.currentTarget.dataset.command));
 `;
 
 export function shortTitle(title: string, project: string) {
@@ -283,7 +283,7 @@ export function shellPage(
   pub: Publication,
   artifact: Artifact,
   sandbox: string,
-  opts: { isRevision?: boolean; subpath?: string; search?: string; sessionId?: string } = {}
+  opts: { isRevision?: boolean; subpath?: string; search?: string; session?: { id: string; command: string } } = {}
 ): string {
   const folder = artifact.kind === "static-folder";
   const publicationPath = previewPath(pub);
@@ -303,9 +303,10 @@ export function shellPage(
     pub.project ? `<a href="/p/${escapeHtml(pub.project)}">Project · ${escapeHtml(pub.project)}</a>` : "",
     pub.description ? `<p>${escapeHtml(pub.description)}</p>` : "",
     ...provenanceBits(artifact.context).map((bit) => `<p>${bit}</p>`),
-    opts.sessionId ? `<p class="session"><span>Session</span>
-      <code id="session-id" title="${escapeHtml(opts.sessionId)}">${escapeHtml(opts.sessionId)}</code>
-      <button id="copy-session" title="Copy session ID" aria-label="Copy session ID">⧉</button></p>` : "",
+    opts.session ? `<p class="session"><span>Session</span>
+      <code id="session-id" title="${escapeHtml(opts.session.id)}">${escapeHtml(opts.session.id)}</code>
+      <button id="copy-session" data-command="${escapeHtml(opts.session.command)}"
+        title="Copy resume command" aria-label="Copy resume command">⧉</button></p>` : "",
     `<a href="/raw/${escapeHtml(artifact.id)}">Raw</a>`,
   ].join("");
   const body = `

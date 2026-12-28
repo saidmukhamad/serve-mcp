@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +12,7 @@ import { createApp } from "../src/http.ts";
 import { identifyPublisher } from "../src/publisher.ts";
 import { readPublishHook } from "../src/session-hook.ts";
 import { resumeCommand } from "../src/session.ts";
+import { COPY_URL_SCRIPT } from "../src/ui.ts";
 import { makeDeps } from "./helpers.ts";
 
 const enabled = { SERVE_MCP_SAVE_SESSIONS: "1" };
@@ -64,6 +66,27 @@ test("local resume commands require valid session IDs", () => {
   assert.throws(() => resumeCommand({ ...session, agent: "codex", id: "--last" }));
 });
 
+test("copying the session writes the resume command while the displayed ID stays unchanged", async () => {
+  const handlers = new Map<string, (event: unknown) => Promise<void>>();
+  const command = "agy --conversation " + first;
+  const button = {
+    dataset: { command }, textContent: "⧉",
+    addEventListener: (name: string, handler: (event: unknown) => Promise<void>) => handlers.set(name, handler),
+  };
+  const label = { textContent: first };
+  const elements = { "copy-session": button, "session-id": label, "copy-url": { addEventListener() {} } };
+  let copied = "";
+  runInNewContext(COPY_URL_SCRIPT, {
+    document: { getElementById: (id: keyof typeof elements) => elements[id] },
+    navigator: { clipboard: { writeText: async (value: string) => { copied = value; } } },
+    setTimeout() {},
+  });
+  await handlers.get("click")!({ currentTarget: button });
+  assert.equal(copied, command);
+  assert.equal(label.textContent, first);
+  assert.equal(button.textContent, "✓");
+});
+
 test("CLI links stay private by default and opt-in previews only expose the selected ID", async t => {
   const deps = makeDeps();
   t.after(deps.cleanup);
@@ -102,7 +125,9 @@ test("CLI links stay private by default and opt-in previews only expose the sele
     const html = await preview.text();
     assert.ok(html.includes(">" + id + "</code>"));
     assert.ok(!html.includes(other));
-    assert.match(html, /aria-label="Copy session ID"/);
+    assert.match(html, /aria-label="Copy resume command"/);
+    const command = html.match(/id="copy-session" data-command="([^"]+)"/)?.[1];
+    assert.equal(command, (id === first ? "codex resume " : "claude --resume ") + id);
     assert.doesNotMatch(html, /Open session|serve-mcp resume|<dialog/);
   }
   for (const url of ["/", "/api/publications", "/meta/" + a, "/api/artifacts/" + b, "/raw/" + a]) {

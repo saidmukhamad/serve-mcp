@@ -93,7 +93,7 @@ To downgrade, preserve any newer publications first, then restore the matching r
 
 Select a revision and open **⋯ → Preview details**. The client and reported model identify who published that revision. Live file edits do not change this record. Full metadata includes `context.publisher` with the transport and source. Summary lists omit it. Set `SERVE_MCP_PUBLISHER=0` on publishing processes to disable attribution, or use `--no-publisher` once.
 
-### Show and copy a session ID
+### Show the session ID and copy the resume command
 
 Both storage and preview display are off by default. To enable them, start the shelf and publish from an agent shell using the same data directory.
 
@@ -105,13 +105,13 @@ SERVE_MCP_SHOW_SESSION_IDS=1 serve-mcp serve
 SERVE_MCP_SAVE_SESSIONS=1 serve-mcp ./report.md --snapshot
 ```
 
-**Anyone who can open the preview can read and copy the full session ID when display is enabled.** Use this on a trusted shelf. Restart the shelf after changing display settings and reconnect stdio clients after changing their environment. The copy icon beside **Session** copies only the ID. It works the same way on [mobile](session-id-mobile.png). Missing IDs leave the row hidden.
+**Anyone who can open the preview can read and copy the full session ID when display is enabled.** Use this on a trusted shelf. Restart the shelf after changing display settings and reconnect stdio clients after changing their environment. The **Session** row shows only the ID. Its copy icon copies the full command for the publishing client, including the complete ID. It works the same way on [mobile](session-id-mobile.png). Missing IDs leave the row hidden.
 
 ![Preview details showing a session ID and its copy icon](session-id.png)
 
 The CLI reads `CODEX_THREAD_ID` (fallback `CODEX_SESSION_ID`) and `CLAUDE_CODE_SESSION_ID`. Mixed client signals disable inference. With `--agent codex|claude|agy`, a wrapper can set `SERVE_MCP_SESSION_ID` to an exact UUID. Conflicting wrapper and inferred IDs disable the link. Leave out `--model` if the executing model is unknown.
 
-To continue, use `codex resume <id>`, `claude --resume <id>` or `agy --conversation <id>` in the original workspace. If preview display is off, `serve-mcp resume <artifact-id>` prints the command locally.
+Paste the copied command in the original workspace. Depending on the client, it runs `codex resume <id>`, `claude --resume <id>` or `agy --conversation <id>`. If preview display is off, `serve-mcp resume <artifact-id>` prints the command locally.
 
 Run `serve-mcp session forget <artifact-id>` to remove a saved ID. Deleting a publication clears its local links. IDs and working directories are plain text in a separate SQLite table. Keep the data directory and backups outside publishable roots. The session ID is excluded from shelf cards, project lists, URLs, resources and API results. Publisher labels are self-reported.
 

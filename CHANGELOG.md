@@ -5,7 +5,7 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
-- CLI and MCP publications can show the agent and model for each revision. Enable [session IDs](docs/reference.md#publisher-sessions) to copy the selected revision’s ID in Preview details.
+- CLI and MCP publications can show the agent and model for each revision. Enable [session IDs](docs/reference.md#publisher-sessions) to copy the selected revision’s resume command in Preview details.
 
 ## [0.0.16] - 2026-12-20
 

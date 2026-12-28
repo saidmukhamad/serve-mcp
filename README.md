@@ -48,7 +48,7 @@ Files and folders are **live** by default. Edit the source and refresh the brows
 
 ## Publisher sessions
 
-Choose a revision and open **⋯ → Preview details** to see its publisher and model. You can also [enable session IDs](docs/reference.md#publisher-sessions) and copy the ID for that revision.
+Choose a revision and open **⋯ → Preview details** to see its publisher and model. You can also [enable session IDs](docs/reference.md#publisher-sessions) and copy the full resume command for that revision.
 
 ## Projects
 

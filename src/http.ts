@@ -10,6 +10,7 @@ import { writeServerInfo } from "./server-info.ts";
 import { artifactWithUrls, publicationPath, publicationSummary, publicationWithUrls, RegistryError } from "./registry.ts";
 import { KINDS, type Artifact } from "./types.ts";
 import { z } from "zod";
+import { resumeCommand } from "./session.ts";
 import { projectPage } from "./project-ui.ts";
 import {
   renderArtifact,
@@ -127,11 +128,12 @@ export function createApp({ registry, store, config }: Deps): Hono {
     }
     c.header("Content-Security-Policy", SHELL_CSP);
     if (artifact.kind === "project") return c.html(projectPage(pub, artifact, registry.projectView(artifact), !!revisionId));
-    const sessionId = config.showSessionIds && artifact.context.publisher?.resumable
-      ? registry.getSession(artifact.id)?.id : undefined;
-    if (sessionId) c.header("Cache-Control", "no-store");
+    const session = config.showSessionIds && artifact.context.publisher?.resumable
+      ? registry.getSession(artifact.id) : undefined;
+    if (session) c.header("Cache-Control", "no-store");
     return c.html(shellPage(pub, artifact, shellSandbox(artifact), {
-      subpath, isRevision: !!revisionId, search: url.search, sessionId,
+      subpath, isRevision: !!revisionId, search: url.search,
+      session: session && { id: session.id, command: resumeCommand(session) },
     }));
   });
 
