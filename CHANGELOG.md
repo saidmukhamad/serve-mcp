@@ -4,9 +4,14 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.0.17] - 2026-12-28
+
 ### Added
-- CLI and MCP publications can show the agent and model for each revision. Enable [session IDs](docs/reference.md#publisher-sessions) to copy the selected revision’s resume command in Preview details.
-- The compact Preview details menu has a **Frame** link beside **Raw**. It opens the rendered revision without the toolbar and follows navigation within folder previews.
+- Open **⋯ → Preview details** to see which agent and model published a revision through the CLI or MCP. [Enable session IDs](https://github.com/saidmukhamad/serve-mcp/blob/v0.0.17/docs/reference.md#publisher-sessions) to copy that revision’s resume command. Session storage and display are off by default.
+- Choose **Frame** in the [compact menu](https://github.com/saidmukhamad/serve-mcp/blob/v0.0.17/docs/session-id.png) to open the rendered revision without the shelf toolbar. Folder previews keep the current path, query and fragment. **Raw** still opens the source.
+
+### Upgrading
+Run `serve-mcp upgrade` for a global npm installation. Restart the shelf and reconnect your agent clients to use the new version.
 
 ## [0.0.16] - 2026-12-20
 
