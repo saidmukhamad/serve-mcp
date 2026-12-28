@@ -107,7 +107,7 @@ SERVE_MCP_SAVE_SESSIONS=1 serve-mcp ./report.md --snapshot
 
 **Anyone who can open the preview can read and copy the full session ID when display is enabled.** Use this on a trusted shelf. Restart the shelf after changing display settings and reconnect stdio clients after changing their environment.
 
-The last row shows the session ID when available. Its copy icon copies the full command for the publishing client, including the complete ID, even when the displayed ID is shortened. See the [mobile](session-id-mobile.png) and [dark mode](preview-markdown.png) examples.
+The last row shows the session ID when available. Its copy icon copies the full command for the publishing client, including the complete ID, even when the displayed ID is shortened. See the [mobile](session-id-mobile.png) and [dark mode](session-id-dark.png) examples.
 
 ![Preview details with Frame and Raw links, publication details and a copy icon beside the session ID](session-id.png)
 
@@ -183,7 +183,7 @@ The first two appear in `resources/list`. The others appear in `resources/templa
 
 HTML and static folders run scripts in a sandboxed iframe without `allow-same-origin`. Block scripts with `stripScripts` or set `renderer.options.allowScripts` to `false` for a publication. Folder assets allow credential-free reads from the iframe's opaque `null` origin. Shelf APIs do not grant this access.
 
-Markdown and MDX use [Sätteri](https://satteri.bruits.org) with nonce-gated Mermaid diagrams. JSON is formatted and CSV renders as a table. The shelf displays source directory and Git provenance when available.
+[Markdown previews](preview-markdown.png) and MDX use [Sätteri](https://satteri.bruits.org) with nonce-gated Mermaid diagrams. JSON is formatted and CSV renders as a table. The shelf displays source directory and Git provenance when available.
 
 Open **⋯ → Frame** to view the rendered revision in the same tab without the shelf toolbar. The link follows the current folder path, query and fragment. **Raw** opens the revision source. For HTML this displays the markup as plain text.
 
