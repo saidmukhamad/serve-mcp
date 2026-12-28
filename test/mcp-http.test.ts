@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -27,11 +28,14 @@ test("MCP over HTTP: remote client publishes and reads via /mcp", async () => {
     ["artifact_delete", "artifact_list", "artifact_publish", "artifact_set_project"]
   );
 
+  const threadId = randomUUID();
   const pub = await client.callTool({
+    _meta: { threadId, "serve-mcp/sessionId": threadId },
     name: "artifact_publish",
     arguments: {
       source: { type: "content", filename: "remote.md", content: "# Published over HTTP" },
       title: "Remote note",
+      publisher: { agent: "agy", model: "example", localResume: true },
       slug: "remote-note",
     },
   });
@@ -39,8 +43,18 @@ test("MCP over HTTP: remote client publishes and reads via /mcp", async () => {
   const text = (pub.content as { text?: string }[])[0]!.text!;
   assert.match(text, /Published: http:\/\/127\.0\.0\.1:\d+\/p\/remote-note/);
 
+  const artifact = (pub.structuredContent as { artifact: { id: string } }).artifact;
+  assert.equal(deps.registry.getSession(artifact.id), undefined);
+  assert.ok(!JSON.stringify(pub).includes(threadId));
+  const invalid = await client.callTool({
+    name: "artifact_publish",
+    arguments: { source: { type: "content", content: "x" }, publisher: { agent: "agy", sessionId: threadId } },
+  });
+  assert.equal(invalid.isError, true);
+
   const preview = await fetch(`${started.baseUrl}/p/remote-note`);
   assert.equal(preview.status, 200);
+  assert.match(await preview.text(), /Antigravity · example/);
 
   const read = await client.readResource({ uri: "publication://remote-note" });
   const doc = JSON.parse((read.contents[0] as { text: string }).text);

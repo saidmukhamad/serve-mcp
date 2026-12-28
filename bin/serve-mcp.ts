@@ -20,6 +20,8 @@ import {
   stopService,
   uninstallService,
 } from "../src/service.ts";
+import { agent, model, identifyPublisher } from "../src/publisher.ts";
+import { sessionCommand } from "../src/session.ts";
 import { captureContext } from "../src/provenance.ts";
 import { upgrade } from "../src/upgrade.ts";
 
@@ -35,6 +37,10 @@ Usage:
   serve-mcp version                           show the installed version
   serve-mcp upgrade [--check]                 upgrade a global npm install or only check for updates
   serve-mcp serve [--port <p>] [--host <h>]   run the HTTP preview server
+  serve-mcp resume <artifact-id>             print the saved resume command
+  serve-mcp session hook <agent>             read a local MCP PostToolUse event
+  serve-mcp session link <artifact-id> --agent <name>   link a remote publish locally
+  serve-mcp session forget <artifact-id>      remove a local link
   serve-mcp publish <path> [opts]             publish a file/folder from the CLI
   serve-mcp list [--shelf | --project <slug>] [--kind <kind>] [--query <text>]
   serve-mcp project <member...> --project <slug> [--create-project <name>] [--from <slug>]
@@ -55,6 +61,7 @@ dir, so other serve-mcp processes find the running shelf automatically.
 Publish options:
   --title <t>   --slug <s>   --update   --tag <t> (repeatable)
   --project <slug>  [--create-project <name>]  [--expected-latest <artifact-id>]
+  --agent codex|claude|agy  [--model <id>]    --no-publisher
   --snapshot    freeze an immutable copy; default serves live from the source path
 
 Env:
@@ -62,13 +69,16 @@ Env:
   SERVE_MCP_DATA_DIR (~/.local/share/serve-mcp)
   SERVE_MCP_BASE_URL (advertised URL override)
   SERVE_MCP_ALLOWED_ROOTS (colon-separated publish roots)
+  SERVE_MCP_SAVE_SESSIONS=1 (opt in to local lookup)  SERVE_MCP_PUBLISHER=0 (disable)
+  SERVE_MCP_SHOW_SESSION_IDS=1 (allow all preview readers to copy saved IDs)
+  SERVE_MCP_SESSION_ID (wrapper-supplied UUID with --agent)
   SERVE_MCP_STRIP_SCRIPTS (false; set true to disable HTML/folder scripts)
 `;
 
 let [cmdArg, ...rest] = process.argv.slice(2);
 let cmd = cmdArg ?? (process.stdin.isTTY ? "status" : "mcp");
 const COMMANDS = new Set([
-  "mcp", "serve", "publish", "list", "project", "status", "service", "config",
+  "mcp", "serve", "resume", "session", "publish", "list", "project", "status", "service", "config",
   "restart", "apply", "upgrade", "version", "--version", "-v", "help", "--help",
 ]);
 // `serve-mcp ./report.md` / `serve-mcp .` — a bare path publishes it.
@@ -123,7 +133,7 @@ switch (cmd) {
         );
       }
     }
-    const mcp = createMcpServer(d);
+    const mcp = createMcpServer(d, "stdio");
     await mcp.connect(new StdioServerTransport());
     break;
   }
@@ -146,11 +156,25 @@ switch (cmd) {
     break;
   }
 
+  case "resume":
+  case "session": {
+    try {
+      sessionCommand(cmd === "resume" ? ["show", ...rest] : rest, loadConfig().dataDir);
+    } catch (error) {
+      console.error(`[serve-mcp] ${(error as Error).message}`);
+      process.exitCode = 1;
+    }
+    break;
+  }
+
   case "publish": {
     const { values, positionals } = parseArgs({
       args: rest,
       allowPositionals: true,
       options: {
+        agent: { type: "string" },
+        model: { type: "string" },
+        "no-publisher": { type: "boolean" },
         title: { type: "string" },
         slug: { type: "string" },
         update: { type: "boolean", default: false },
@@ -167,6 +191,16 @@ switch (cmd) {
       console.error(USAGE);
       process.exit(1);
     }
+    if ((values.agent !== undefined && !agent.safeParse(values.agent).success) ||
+        (values.model !== undefined && (!values.agent || !model.safeParse(values.model).success))) {
+      console.error("Expected --agent codex|claude|agy and an optional --model <id>");
+      process.exit(1);
+    }
+    const { publisher, session } = identifyPublisher({
+      via: "cli",
+      env: values["no-publisher"] ? { SERVE_MCP_PUBLISHER: "0" } : process.env,
+      input: values.agent ? { agent: agent.parse(values.agent), model: values.model } : undefined,
+    });
     const config = loadConfig();
     const d = deps(config);
     const baseUrl = resolveBaseUrl(config);
@@ -182,7 +216,8 @@ switch (cmd) {
       tags: values.tag ?? [],
       sourceType: "path",
       sourceLabel: target,
-      context: captureContext({ type: "path", path: target }),
+      context: { ...captureContext({ type: "path", path: target }), publisher },
+      session,
     });
     console.log(publicationWithUrls(publication, baseUrl).previewUrl);
     if (publication.project) console.log(`project: ${baseUrl}/p/${publication.project}`);

@@ -56,6 +56,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): Config {
     baseUrlExplicit: Boolean(explicit),
     allowedRoots: allowedRoots?.map(expandHome),
     stripScripts,
+    showSessionIds: process.env.SERVE_MCP_SHOW_SESSION_IDS === "1",
   };
 }
 
