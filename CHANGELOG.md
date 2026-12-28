@@ -6,6 +6,7 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ### Added
 - CLI and MCP publications can show the agent and model for each revision. Enable [session IDs](docs/reference.md#publisher-sessions) to copy the selected revision’s resume command in Preview details.
+- The compact Preview details menu has a **Frame** link beside **Raw**. It opens the rendered revision without the toolbar and follows navigation within folder previews.
 
 ## [0.0.16] - 2026-12-20
 

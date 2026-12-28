@@ -105,9 +105,11 @@ SERVE_MCP_SHOW_SESSION_IDS=1 serve-mcp serve
 SERVE_MCP_SAVE_SESSIONS=1 serve-mcp ./report.md --snapshot
 ```
 
-**Anyone who can open the preview can read and copy the full session ID when display is enabled.** Use this on a trusted shelf. Restart the shelf after changing display settings and reconnect stdio clients after changing their environment. The **Session** row shows only the ID. Its copy icon copies the full command for the publishing client, including the complete ID. It works the same way on [mobile](session-id-mobile.png). Missing IDs leave the row hidden.
+**Anyone who can open the preview can read and copy the full session ID when display is enabled.** Use this on a trusted shelf. Restart the shelf after changing display settings and reconnect stdio clients after changing their environment.
 
-![Preview details showing a session ID and its copy icon](session-id.png)
+The last row shows the session ID when available. Its copy icon copies the full command for the publishing client, including the complete ID, even when the displayed ID is shortened. See the [mobile](session-id-mobile.png) and [dark mode](preview-markdown.png) examples.
+
+![Preview details with Frame and Raw links, publication details and a copy icon beside the session ID](session-id.png)
 
 The CLI reads `CODEX_THREAD_ID` (fallback `CODEX_SESSION_ID`) and `CLAUDE_CODE_SESSION_ID`. Mixed client signals disable inference. With `--agent codex|claude|agy`, a wrapper can set `SERVE_MCP_SESSION_ID` to an exact UUID. Conflicting wrapper and inferred IDs disable the link. Leave out `--model` if the executing model is unknown.
 
@@ -183,6 +185,8 @@ HTML and static folders run scripts in a sandboxed iframe without `allow-same-or
 
 Markdown and MDX use [Sätteri](https://satteri.bruits.org) with nonce-gated Mermaid diagrams. JSON is formatted and CSV renders as a table. The shelf displays source directory and Git provenance when available.
 
+Open **⋯ → Frame** to view the rendered revision in the same tab without the shelf toolbar. The link follows the current folder path, query and fragment. **Raw** opens the revision source. For HTML this displays the markup as plain text.
+
 Folders use `index.html`, `index.md` or `README.md`, or a specified `entrypoint`. Other directories show a listing. **Copy URL** preserves the current path, query and fragment. Add `?raw` to download a file. Static assets and raw downloads support single HTTP byte ranges for video seeking.
 
 ## HTTP routes
@@ -194,6 +198,8 @@ Folders use `index.html`, `index.md` or `README.md`, or a specified `entrypoint`
 | `/mcp` | Streamable HTTP MCP endpoint |
 | `GET /p/:slug` | Project or standalone publication, redirects for members |
 | `GET /p/:project/:member` | Project member |
+| `GET /frame/:artifactId` | Rendered revision without the toolbar |
+| `GET /frame/:artifactId/<path>` | Rendered page or asset inside a folder revision |
 | `GET /raw/:artifactId` | Revision source |
 | `GET /meta/:artifactId` | Revision metadata |
 | `GET /api/publications` | JSON list with `q`, `tag`, `kind`, `project`, `scope`, `detail`, `cursor` and `limit` |

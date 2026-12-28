@@ -1,3 +1,4 @@
+import { PREVIEW_INFO_CSS, previewInfo } from "./preview-info.ts";
 import { publicationMenu, MENU_CSS, MENU_SCRIPT } from "./publication-menu.ts";
 import { publicationPath as previewPath } from "./registry.ts";
 import os from "node:os";
@@ -64,12 +65,6 @@ export const UI_CSS = `
   .revision-select { max-width: 10rem; font: inherit; font-size: 0.82rem; }
   .revision-picker { display: inline-flex; position: relative; }
   .revision-picker .compact { display: none; }
-  .preview-info { overflow-y:auto; max-height:calc(100dvh - 3.5rem); min-width:min(16rem,90vw); max-width: min(28rem, 90vw); padding: 0.7rem; font-size: 0.82rem; }
-  .preview-info p { margin: 0.3rem 0; overflow-wrap: anywhere; }
-  .preview-info:has(.session) { width:max-content }
-  .preview-info .session { display:flex; gap:.45rem; align-items:center; white-space:nowrap }
-  .session code { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; user-select:all }
-  .session #copy-session { flex:none; padding:.2rem .4rem; border-radius:4px; font-size:1rem; line-height:1.3 }
   .shell header.bar > .route-bar { display: flex; flex: 0 1 20ch; min-width: 4rem; margin: 0; }
   .route-bar input { width: 100%; min-width: 0; font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace;
                      padding: 0.25rem 0.4rem; border: 1px solid transparent; text-overflow: ellipsis;
@@ -110,10 +105,6 @@ export const UI_CSS = `
   }
 `;
 
-function page(title: string, body: string, bodyAttrs = ""): string {
-  return htmlDoc(title, UI_CSS, body, bodyAttrs);
-}
-
 function tildify(p: string): string {
   const home = os.homedir();
   return p.startsWith(home) ? `~${p.slice(home.length)}` : p;
@@ -128,9 +119,18 @@ function shortRemote(url: string): string {
     .replace(/\.git$/, "");
 }
 
+const agentNames = { codex: "Codex", claude: "Claude Code", agy: "Antigravity" };
+
 export function publisherLabel(p: Publisher): string {
-  const name = { codex: "Codex", claude: "Claude Code", agy: "Antigravity" }[p.agent];
+  const name = agentNames[p.agent];
   return p.model ? name + " · " + p.model : name;
+}
+
+function sourceDirectory(context: SourceContext) {
+  const raw = context.path ?? context.cwd;
+  if (!raw) return;
+  const isFile = /\.[^/.]+$/.test(path.basename(raw));
+  return tildify(isFile ? path.dirname(raw) : raw).replace(/\/?$/, "/");
 }
 
 // fish-prompt style: ~/code/serve-mcp/ (main) · github.com/user/repo
@@ -138,13 +138,11 @@ function provenanceBits(context: SourceContext | undefined): string[] {
   if (!context) return [];
   const bits: string[] = [];
   if (context.publisher) bits.push(escapeHtml(publisherLabel(context.publisher)));
-  const raw = context.path ?? context.cwd;
+  const dir = sourceDirectory(context);
   const branch = context.git?.branch
     ? ` <span class="branch">(${escapeHtml(context.git.branch)})</span>`
     : "";
-  if (raw) {
-    const isFile = /\.[^/.]+$/.test(path.basename(raw));
-    const dir = tildify(isFile ? path.dirname(raw) : raw).replace(/\/?$/, "/");
+  if (dir) {
     bits.push(`<code>${escapeHtml(dir)}</code>${branch}`);
   } else if (branch) {
     bits.push(branch.trim());
@@ -250,6 +248,8 @@ export function revisionPicker(label: string, options: string, selected: number)
 }
 
 export const COPY_URL_SCRIPT = `
+    const sessionButton = document.getElementById('copy-session');
+    const sessionIcon = sessionButton?.firstElementChild;
     async function copyText(button, text) {
       try {
         if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
@@ -264,10 +264,10 @@ export const COPY_URL_SCRIPT = `
         }
         button.textContent = '✓';
       } catch { button.textContent = '!'; }
-      setTimeout(() => button.textContent = '⧉', 1200);
+      setTimeout(() => button.replaceChildren(button === sessionButton ? sessionIcon : '⧉'), 1200);
     }
     document.getElementById('copy-url').addEventListener('click', event => copyText(event.currentTarget, location.href));
-    document.getElementById('copy-session')?.addEventListener('click', event =>
+    sessionButton?.addEventListener('click', event =>
       copyText(event.currentTarget, event.currentTarget.dataset.command));
 `;
 
@@ -297,18 +297,14 @@ export function shellPage(
       `<option data-base="${escapeHtml(revisionPath(id))}" value="${escapeHtml(revisionPath(id) + suffix)}"${opts.isRevision && id === artifact.id ? " selected" : ""}>r${i + 1}</option>`
     ).reverse(),
   ].join("");
-  const info = [
-    `<p><strong>${escapeHtml(pub.title)}</strong></p>`,
-    `<p>${escapeHtml(artifact.kind)} · ${relTime(artifact.createdAt)}</p>`,
-    pub.project ? `<a href="/p/${escapeHtml(pub.project)}">Project · ${escapeHtml(pub.project)}</a>` : "",
-    pub.description ? `<p>${escapeHtml(pub.description)}</p>` : "",
-    ...provenanceBits(artifact.context).map((bit) => `<p>${bit}</p>`),
-    opts.session ? `<p class="session"><span>Session</span>
-      <code id="session-id" title="${escapeHtml(opts.session.id)}">${escapeHtml(opts.session.id)}</code>
-      <button id="copy-session" data-command="${escapeHtml(opts.session.command)}"
-        title="Copy resume command" aria-label="Copy resume command">⧉</button></p>` : "",
-    `<a href="/raw/${escapeHtml(artifact.id)}">Raw</a>`,
-  ].join("");
+  const { context } = artifact;
+  const info = previewInfo({
+    artifact, frameSrc, age: relTime(artifact.createdAt), description: pub.description,
+    directory: sourceDirectory(context),
+    remote: context.git?.remote && shortRemote(context.git.remote),
+    agent: context.publisher && agentNames[context.publisher.agent],
+    session: opts.session,
+  });
   const body = `
   <header class="bar">
     ${pub.project
@@ -323,7 +319,7 @@ export function shellPage(
   </form>` : ""}
     <button id="copy-url" class="btn" title="Copy URL" aria-label="Copy URL">⧉</button>
     <details class="menu"><summary aria-label="Preview details" title="Preview details">⋯</summary>
-      <div class="menu-items preview-info">${info}</div>
+      ${info}
     </details>
   </header>
   <iframe class="preview" title="${escapeHtml(pub.title)}" sandbox="${sandbox}" src="${escapeHtml(frameSrc)}"></iframe>
@@ -332,6 +328,7 @@ export function shellPage(
     const route = document.getElementById('route');
     const pathInput = document.getElementById('folder-path');
     let currentPath = pathInput?.value ?? '';
+    const frameLink = document.getElementById('frame-link');
     const frameUrl = new URL(frame.src, location.href);
     const framePrefix = frameUrl.pathname.split('/').slice(0, 3).join('/') + '/';
     // The sandbox has an opaque origin: validate the sending window and the
@@ -345,11 +342,13 @@ export function shellPage(
       const href = route.dataset.base + (${!!pub.project} && url.pathname === framePrefix
         ? url.search + url.hash : '/f' + path);
       if (new URL(href, location.origin).href !== location.href) history.replaceState(history.state, '', href);
+      frameLink.href = url.pathname + url.search + url.hash;
       pathInput.value = path;
       currentPath = path;
     });
     if (location.hash) {
       frame.src += location.hash;
+      frameLink.href = frame.src;
       if (pathInput) pathInput.value += location.hash;
       currentPath = pathInput?.value ?? '';
     }
@@ -367,5 +366,5 @@ export function shellPage(
     });
     ${COPY_URL_SCRIPT}
   </script>`;
-  return page(pub.title, body, 'class="shell"');
+  return htmlDoc(pub.title, UI_CSS + PREVIEW_INFO_CSS, body, 'class="shell"');
 }

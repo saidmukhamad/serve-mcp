@@ -46,9 +46,11 @@ serve-mcp list
 
 Files and folders are **live** by default. Edit the source and refresh the browser. Use `--snapshot` to keep a copy that survives edits or deletion of the original.
 
+Open **⋯ → Preview details** to view the rendered revision with **Frame** or its source with **Raw**. Frame opens in the same tab without the shelf toolbar.
+
 ## Publisher sessions
 
-Choose a revision and open **⋯ → Preview details** to see its publisher and model. You can also [enable session IDs](docs/reference.md#publisher-sessions) and copy the full resume command for that revision.
+The Preview details menu shows the selected revision’s publisher and model when available. [Enable session IDs](docs/reference.md#publisher-sessions) to copy the full resume command for that revision.
 
 ## Projects
 
