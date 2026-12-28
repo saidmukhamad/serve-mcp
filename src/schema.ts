@@ -161,6 +161,15 @@ export function initializeSchema(db: DatabaseSync): void {
           WHERE p.project_id IS NOT NULL AND r.segment IS NULL`).get()) {
       throw new Error("Incomplete project routes");
     }
+    // Additive for v3 readers. A remote publisher can remember a link on its
+    // own machine without a corresponding artifact row. Local deletions cascade.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS publisher_sessions (
+        artifact_id TEXT PRIMARY KEY, agent TEXT NOT NULL, session_id TEXT NOT NULL, cwd TEXT NOT NULL
+      );
+      CREATE TRIGGER IF NOT EXISTS forget_publisher_session AFTER DELETE ON artifacts
+      BEGIN DELETE FROM publisher_sessions WHERE artifact_id=OLD.id; END;
+    `);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

@@ -30,11 +30,27 @@ export interface GitInfo {
   commit?: string;
 }
 
+export interface Publisher {
+  agent: "codex" | "claude" | "agy";
+  model?: string;
+  via: "cli" | "stdio" | "http";
+  source: "input" | "env" | "metadata" | "client" | "hook";
+  resumable?: boolean;
+}
+
+/** Kept out of SourceContext and API results. Preview display is opt-in. */
+export interface Session {
+  agent: Publisher["agent"];
+  id: string;
+  cwd: string;
+}
+
 /** Where a publish came from: the source path or publisher cwd, plus git provenance. */
 export interface SourceContext {
   path?: string;
   cwd?: string;
   git?: GitInfo;
+  publisher?: Publisher;
 }
 
 export interface Ingested {
@@ -118,6 +134,7 @@ export interface Config {
   allowedRoots?: string[];
   /** Force JavaScript off in HTML and static-folder previews. */
   stripScripts: boolean;
+  showSessionIds: boolean;
 }
 
 export interface Rendered {

@@ -127,7 +127,12 @@ export function createApp({ registry, store, config }: Deps): Hono {
     }
     c.header("Content-Security-Policy", SHELL_CSP);
     if (artifact.kind === "project") return c.html(projectPage(pub, artifact, registry.projectView(artifact), !!revisionId));
-    return c.html(shellPage(pub, artifact, shellSandbox(artifact), { subpath, isRevision: !!revisionId, search: url.search }));
+    const sessionId = config.showSessionIds && artifact.context.publisher?.resumable
+      ? registry.getSession(artifact.id)?.id : undefined;
+    if (sessionId) c.header("Cache-Control", "no-store");
+    return c.html(shellPage(pub, artifact, shellSandbox(artifact), {
+      subpath, isRevision: !!revisionId, search: url.search, sessionId,
+    }));
   });
 
   app.get("/frame/:artifactId", async (c) => {

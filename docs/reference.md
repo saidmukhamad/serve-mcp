@@ -1,6 +1,6 @@
 # serve-mcp reference
 
-[Quickstart](../README.md#quickstart) · [Services](#services) · [Config](#config) · [Projects](#projects) · [MCP](#mcp-tools) · [HTTP](#http-routes) · [Development](#development)
+[Quickstart](../README.md#quickstart) · [Services](#services) · [Config](#config) · [Projects](#projects) · [Publisher sessions](#publisher-sessions) · [MCP](#mcp-tools) · [HTTP](#http-routes) · [Development](#development)
 
 ## Installation and updates
 
@@ -88,6 +88,70 @@ For `study-results` in `study`, the preview path is `/p/study/results`. Reserved
 For shelves created before project support, pause writers and back up the registry using SQLite's backup API. Save the artifact directory with its symlinks intact. The first upgraded process migrates schema 0, 1 or 2 to 3 in one transaction. Existing publications stay ungrouped. Existing aliases and revision IDs survive. Previously deleted aliases cannot be recovered.
 
 To downgrade, preserve any newer publications first, then restore the matching registry and artifact backup together.
+
+## Publisher sessions
+
+Select a revision and open **⋯ → Preview details**. The client and reported model identify who published that revision. Live file edits do not change this record. Full metadata includes `context.publisher` with the transport and source. Summary lists omit it. Set `SERVE_MCP_PUBLISHER=0` on publishing processes to disable attribution, or use `--no-publisher` once.
+
+### Show and copy a session ID
+
+Both storage and preview display are off by default. To enable them, start the shelf and publish from an agent shell using the same data directory.
+
+```bash
+# On the shelf machine
+SERVE_MCP_SHOW_SESSION_IDS=1 serve-mcp serve
+
+# In the publishing CLI or stdio server environment
+SERVE_MCP_SAVE_SESSIONS=1 serve-mcp ./report.md --snapshot
+```
+
+**Anyone who can open the preview can read and copy the full session ID when display is enabled.** Use this on a trusted shelf. Restart the shelf after changing display settings and reconnect stdio clients after changing their environment. The copy icon beside **Session** copies only the ID. It works the same way on [mobile](session-id-mobile.png). Missing IDs leave the row hidden.
+
+![Preview details showing a session ID and its copy icon](session-id.png)
+
+The CLI reads `CODEX_THREAD_ID` (fallback `CODEX_SESSION_ID`) and `CLAUDE_CODE_SESSION_ID`. Mixed client signals disable inference. With `--agent codex|claude|agy`, a wrapper can set `SERVE_MCP_SESSION_ID` to an exact UUID. Conflicting wrapper and inferred IDs disable the link. Leave out `--model` if the executing model is unknown.
+
+To continue, use `codex resume <id>`, `claude --resume <id>` or `agy --conversation <id>` in the original workspace. If preview display is off, `serve-mcp resume <artifact-id>` prints the command locally.
+
+Run `serve-mcp session forget <artifact-id>` to remove a saved ID. Deleting a publication clears its local links. IDs and working directories are plain text in a separate SQLite table. Keep the data directory and backups outside publishable roots. The session ID is excluded from shelf cards, project lists, URLs, resources and API results. Publisher labels are self-reported.
+
+### MCP clients and hooks
+
+For stdio Codex, the server recognizes `codex-mcp-client` and reads the current call's `_meta.threadId`. Other stdio integrations can send `_meta["serve-mcp/sessionId"]` with a known `publisher.agent`. The server ignores inherited session IDs because a client may change conversations without restarting the server.
+
+For local stdio, an optional [Codex](https://learn.chatgpt.com/docs/hooks), [Claude Code](https://code.claude.com/docs/en/hooks) or [Antigravity](https://antigravity.google/docs/hooks/) **PostToolUse** command hook can fill in the current model, session and workspace after a successful publish. Use the same data directory and opt in on the hook process too. For example, add this entry to the client's PostToolUse list for Claude Code.
+
+```json
+{
+  "matcher": "^mcp__serve[-_]mcp__artifact_publish$",
+  "hooks": [
+    { "type": "command", "command": "SERVE_MCP_SAVE_SESSIONS=1 serve-mcp session hook claude" }
+  ]
+}
+```
+
+Use `session hook codex` or `session hook agy` with the corresponding native event. The hook accepts direct tool names such as `mcp__serve_mcp__artifact_publish` and `mcp_serve-mcp_artifact_publish`. Generic proxy tool names and custom server aliases are unsupported. It reads a structured artifact ID or the first publish receipt from stdin, ignores mismatched sessions, and updates only that revision. Missing per-call models stay unknown unless supplied explicitly. A client that wraps results differently can use explicit fields instead.
+
+### Remote MCP
+
+HTTP never inherits the server's agent or session. A client can include a public publisher label in `artifact_publish`.
+
+```json
+{
+  "source": { "type": "content", "filename": "notes.md", "content": "# Notes" },
+  "publisher": { "agent": "agy", "model": "gemini-3.6-flash-medium", "localResume": true }
+}
+```
+
+To show a remote ID in Preview details, omit `localResume` and explicitly send the UUID in `_meta["serve-mcp/sessionId"]` alongside a known `publisher.agent`. The shelf process needs both environment settings above. The generic `threadId` and the HTTP server’s own session are ignored.
+
+Use `localResume: true` only with a client wrapper that will save the link. On success, the wrapper runs the following on the publishing machine, using `structuredContent.artifact.id` and its own local UUID.
+
+```bash
+SERVE_MCP_SESSION_ID="$CONVERSATION_ID" serve-mcp session link "$ARTIFACT_ID" --agent agy
+```
+
+This explicit command saves a local link even when automatic retention is off. Keep raw IDs out of tool arguments. A remote shelf cannot check or remove a link on another machine. Use `session forget` on that machine when done.
 
 ## MCP tools
 

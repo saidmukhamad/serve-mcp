@@ -12,6 +12,7 @@ import type {
   RendererRef,
   Source,
   SourceContext,
+  Session,
 } from "./types.ts";
 import { ArtifactStore } from "./store.ts";
 import { initializeSchema } from "./schema.ts";
@@ -53,6 +54,7 @@ export interface PublishParams {
   sourceType: Source["type"];
   sourceLabel?: string;
   context?: SourceContext;
+  session?: Session;
 }
 
 export interface ListParams {
@@ -257,6 +259,7 @@ export class Registry {
         tx.time,
         a.live ? 1 : 0
       );
+    if (params.session) this.linkSession(a.id, params.session);
     if (old) {
       this.db
         .prepare(`UPDATE publications SET latest_artifact_id=?, updated_at=?, title=?,
@@ -415,8 +418,9 @@ export class Registry {
       this.store.readSource(artifact.id, artifact.filename).toString("utf8")
     ) as ProjectManifest;
     if (manifest.version !== 1) throw new RegistryError("UNSUPPORTED_MANIFEST", "Unsupported project format");
-    const sources = this.many<{ id: string; remote?: string; segment: string | null }>(
-      `SELECT a.id, json_extract(a.context_json,'$.git.remote') remote, r.segment
+    const sources = this.many<{ id: string; remote?: string; publisher?: string; segment: string | null }>(
+      `SELECT a.id, json_extract(a.context_json,'$.git.remote') remote,
+        json_extract(a.context_json,'$.publisher') publisher, r.segment
        FROM json_each(?) m JOIN artifacts a ON a.id=json_extract(m.value,'$.artifactId')
        AND a.publication_id=json_extract(m.value,'$.publicationId')
        LEFT JOIN project_routes r ON r.member_id=a.publication_id AND r.project_slug=?`,
@@ -433,7 +437,8 @@ export class Registry {
       "SELECT id, created_at createdAt, source_label change FROM artifacts WHERE publication_id=? ORDER BY created_at, rowid",
       artifact.publicationId
     );
-    return { manifest, routes, history, repository };
+    const publishers = new Map(sources.map(a => [a.id, a.publisher ? JSON.parse(a.publisher) as SourceContext["publisher"] : undefined]));
+    return { manifest, routes, history, repository, publishers };
   }
 
   private revisionIds(pubId: string): string[] {
@@ -509,6 +514,42 @@ export class Registry {
       context: row.latest_context ? JSON.parse(row.latest_context) : undefined,
       live: Boolean(row.latest_live),
     };
+  }
+
+  linkSession(id: string, session: Session) {
+    this.db.prepare("INSERT INTO publisher_sessions (artifact_id,agent,session_id,cwd) VALUES (?,?,?,?)")
+      .run(id, session.agent, session.id, session.cwd);
+  }
+
+  recordPublishHook(id: string, session: Session, model?: string) {
+    this.write(() => {
+      const artifact = this.getArtifact(id);
+      if (!artifact || artifact.kind === "project") return;
+      const { publisher } = artifact.context;
+      if (publisher && (publisher.via !== "stdio" || publisher.agent !== session.agent)) return;
+      const existing = this.getSession(id);
+      if (existing && (existing.agent !== session.agent || existing.id !== session.id)) return;
+      if (!existing) this.linkSession(id, session);
+      else this.db.prepare("UPDATE publisher_sessions SET cwd=? WHERE artifact_id=?").run(session.cwd, id);
+      artifact.context.publisher = {
+        agent: session.agent, via: "stdio", source: "hook", model: model ?? publisher?.model, resumable: true,
+      };
+      this.db.prepare("UPDATE artifacts SET context_json=? WHERE id=?").run(JSON.stringify(artifact.context), id);
+    });
+  }
+
+  getSession(id: string) {
+    return this.one<Session>("SELECT agent, session_id AS id, cwd FROM publisher_sessions WHERE artifact_id=?", id);
+  }
+
+  forgetSession(id: string) {
+    return this.write(() => {
+      const result = this.db.prepare("DELETE FROM publisher_sessions WHERE artifact_id=?").run(id);
+      if (result.changes) this.db.prepare(
+        "UPDATE artifacts SET context_json=json_remove(context_json,'$.publisher.resumable') WHERE id=?"
+      ).run(id);
+      return Boolean(result.changes);
+    });
   }
 
   /** Return only this publication's file IDs. Callers retire them after commit. */

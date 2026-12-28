@@ -46,6 +46,10 @@ serve-mcp list
 
 Files and folders are **live** by default. Edit the source and refresh the browser. Use `--snapshot` to keep a copy that survives edits or deletion of the original.
 
+## Publisher sessions
+
+Choose a revision and open **⋯ → Preview details** to see its publisher and model. You can also [enable session IDs](docs/reference.md#publisher-sessions) and copy the ID for that revision.
+
 ## Projects
 
 Choose **⋯ → Add to project…** on a shelf item. A project appears once in the list and moves up when you publish a new member revision. Inside, you can pin items, search and browse history. Old links still work when you move an item.

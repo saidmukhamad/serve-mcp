@@ -1,8 +1,8 @@
-import type { Artifact, ProjectMember, Publication } from "./types.ts";
+import type { Publisher, Artifact, ProjectMember, Publication } from "./types.ts";
 import { publicationPath, type Registry } from "./registry.ts";
 import { escapeHtml as esc, htmlDoc } from "./render.ts";
 import { publicationMenu, MENU_CSS, MENU_SCRIPT } from "./publication-menu.ts";
-import { UI_CSS, COPY_URL_SCRIPT, relTime, revisionPicker, shortTitle } from "./ui.ts";
+import { publisherLabel, UI_CSS, COPY_URL_SCRIPT, relTime, revisionPicker, shortTitle } from "./ui.ts";
 
 type View = ReturnType<Registry["projectView"]>;
 
@@ -43,7 +43,7 @@ function illustration(site: boolean) {
     </g></svg>`;
 }
 
-function memberCard(member: ProjectMember, project: Publication, segment: string | null | undefined, historical: boolean) {
+function memberCard(member: ProjectMember, project: Publication, segment: string | null | undefined, historical: boolean, publisher?: Publisher) {
   const { slug, kind, live, revision, updatedAt, artifactId, pinned } = member;
   const title = shortTitle(member.title, project.title);
   const type = typeName(member);
@@ -68,6 +68,7 @@ function memberCard(member: ProjectMember, project: Publication, segment: string
        stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg>
     ${pinned ? illustration(site) : ""}
     <div class="copy"><span class="member-title">${esc(title)}</span>
+      ${publisher ? `<div class="prov">${esc(publisherLabel(publisher))}</div>` : ""}
       ${pinned && member.description ? `<div class="note">${esc(member.description)}</div>` : ""}
     </div>
     <div class="side">
@@ -108,7 +109,7 @@ export function projectPage(pub: Publication, artifact: Artifact, view: View, hi
     .sort()
     .map((type) => `<option>${esc(type)}</option>`)
     .join("");
-  const render = (m: ProjectMember) => memberCard(m, pub, routes.get(m.artifactId), historical);
+  const render = (m: ProjectMember) => memberCard(m, pub, routes.get(m.artifactId), historical, view.publishers.get(m.artifactId));
   const pins = members
     .filter((m) => m.pinned)
     .map(render)

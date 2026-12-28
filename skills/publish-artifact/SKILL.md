@@ -14,6 +14,8 @@ Publish viewable deliverables on the local serve-mcp shelf and share the preview
 
 ## Publish or revise
 
+If the server supports `publisher`, supply a known agent (`codex`, `claude`, or `agy`) and optionally the actual model ID. Omit unknown values. Keep session IDs out of arguments and content. Only a client wrapper that saves its own mapping should set `publisher.localResume`.
+
 For generated text, call `artifact_publish` with inline content. This example creates the first member of a new project.
 
 ```json

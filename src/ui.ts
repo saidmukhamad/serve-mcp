@@ -2,7 +2,7 @@ import { publicationMenu, MENU_CSS, MENU_SCRIPT } from "./publication-menu.ts";
 import { publicationPath as previewPath } from "./registry.ts";
 import os from "node:os";
 import path from "node:path";
-import type { Artifact, Publication, SourceContext } from "./types.ts";
+import type { Artifact, Publication, Publisher, SourceContext } from "./types.ts";
 import { escapeHtml, htmlDoc } from "./render.ts";
 
 export const UI_CSS = `
@@ -66,6 +66,10 @@ export const UI_CSS = `
   .revision-picker .compact { display: none; }
   .preview-info { overflow-y:auto; max-height:calc(100dvh - 3.5rem); min-width:min(16rem,90vw); max-width: min(28rem, 90vw); padding: 0.7rem; font-size: 0.82rem; }
   .preview-info p { margin: 0.3rem 0; overflow-wrap: anywhere; }
+  .preview-info:has(.session) { width:max-content }
+  .preview-info .session { display:flex; gap:.45rem; align-items:center; white-space:nowrap }
+  .session code { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; user-select:all }
+  .session #copy-session { flex:none; padding:.2rem .4rem; border-radius:4px; font-size:1rem; line-height:1.3 }
   .shell header.bar > .route-bar { display: flex; flex: 0 1 20ch; min-width: 4rem; margin: 0; }
   .route-bar input { width: 100%; min-width: 0; font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace;
                      padding: 0.25rem 0.4rem; border: 1px solid transparent; text-overflow: ellipsis;
@@ -124,10 +128,16 @@ function shortRemote(url: string): string {
     .replace(/\.git$/, "");
 }
 
+export function publisherLabel(p: Publisher): string {
+  const name = { codex: "Codex", claude: "Claude Code", agy: "Antigravity" }[p.agent];
+  return p.model ? name + " · " + p.model : name;
+}
+
 // fish-prompt style: ~/code/serve-mcp/ (main) · github.com/user/repo
 function provenanceBits(context: SourceContext | undefined): string[] {
   if (!context) return [];
   const bits: string[] = [];
+  if (context.publisher) bits.push(escapeHtml(publisherLabel(context.publisher)));
   const raw = context.path ?? context.cwd;
   const branch = context.git?.branch
     ? ` <span class="branch">(${escapeHtml(context.git.branch)})</span>`
@@ -240,13 +250,12 @@ export function revisionPicker(label: string, options: string, selected: number)
 }
 
 export const COPY_URL_SCRIPT = `
-    document.getElementById('copy-url').addEventListener('click', async (event) => {
-      const button = event.currentTarget;
+    async function copyText(button, text) {
       try {
-        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(location.href);
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
         else {
           const input = document.createElement('textarea');
-          input.value = location.href;
+          input.value = text;
           document.body.append(input);
           input.select();
           const copied = document.execCommand('copy');
@@ -256,7 +265,10 @@ export const COPY_URL_SCRIPT = `
         button.textContent = '✓';
       } catch { button.textContent = '!'; }
       setTimeout(() => button.textContent = '⧉', 1200);
-    });
+    }
+    document.getElementById('copy-url').addEventListener('click', event => copyText(event.currentTarget, location.href));
+    document.getElementById('copy-session')?.addEventListener('click', event =>
+      copyText(event.currentTarget, document.getElementById('session-id').textContent));
 `;
 
 export function shortTitle(title: string, project: string) {
@@ -271,7 +283,7 @@ export function shellPage(
   pub: Publication,
   artifact: Artifact,
   sandbox: string,
-  opts: { isRevision?: boolean; subpath?: string; search?: string } = {}
+  opts: { isRevision?: boolean; subpath?: string; search?: string; sessionId?: string } = {}
 ): string {
   const folder = artifact.kind === "static-folder";
   const publicationPath = previewPath(pub);
@@ -291,6 +303,9 @@ export function shellPage(
     pub.project ? `<a href="/p/${escapeHtml(pub.project)}">Project · ${escapeHtml(pub.project)}</a>` : "",
     pub.description ? `<p>${escapeHtml(pub.description)}</p>` : "",
     ...provenanceBits(artifact.context).map((bit) => `<p>${bit}</p>`),
+    opts.sessionId ? `<p class="session"><span>Session</span>
+      <code id="session-id" title="${escapeHtml(opts.sessionId)}">${escapeHtml(opts.sessionId)}</code>
+      <button id="copy-session" title="Copy session ID" aria-label="Copy session ID">⧉</button></p>` : "",
     `<a href="/raw/${escapeHtml(artifact.id)}">Raw</a>`,
   ].join("");
   const body = `

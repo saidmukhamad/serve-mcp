@@ -6,6 +6,7 @@ import { z } from "zod";
 import { KINDS } from "./types.ts";
 import { artifactWithUrls, publicationSummary, publicationWithUrls, RegistryError, type Registry } from "./registry.ts";
 import { baseUrlOf } from "./config.ts";
+import { identifyPublisher, publisherInput } from "./publisher.ts";
 import { captureContext, readGitInfo } from "./provenance.ts";
 import type { ArtifactStore } from "./store.ts";
 import type { Config } from "./types.ts";
@@ -42,6 +43,7 @@ export const assignmentInput = {
 };
 
 const publishInput = {
+  publisher: publisherInput.optional().describe("Known publishing agent and model. Omit unknown values. Never include a session ID."),
   source: sourceSchema,
   project: projectSlug.optional().describe("Project slug. Omit on update to keep membership. Use artifact_set_project to move"),
   createProjectName: projectName.optional().describe("Display name for explicitly creating a missing project"),
@@ -137,7 +139,7 @@ export function packageVersion(): string {
   }
 }
 
-export function createMcpServer({ registry, store, config }: Deps): McpServer {
+export function createMcpServer({ registry, store, config }: Deps, via: "stdio" | "http" = "http"): McpServer {
   const mcp = new McpServer(
     { name: "serve-mcp", version: packageVersion() },
     { capabilities: { resources: { listChanged: true } }, instructions: INSTRUCTIONS }
@@ -157,7 +159,10 @@ export function createMcpServer({ registry, store, config }: Deps): McpServer {
         "Use the global slug for writes. Share urls.preview for this item or urls.project for the collection.",
       inputSchema: publishInput,
     },
-    async (input) => {
+    async (input, extra) => {
+      const { publisher, session } = identifyPublisher({
+        via, input: input.publisher, client: mcp.server.getClientVersion()?.name, meta: extra._meta,
+      });
       const source = input.source;
       let ingested;
       const live = input.live ?? source.type !== "content";
@@ -181,7 +186,8 @@ export function createMcpServer({ registry, store, config }: Deps): McpServer {
           renderer: input.renderer,
           sourceType: source.type,
           sourceLabel: source.type === "content" ? source.filename : source.path,
-          context: captureContext(source),
+          context: { ...captureContext(source), publisher },
+          session,
         });
       } catch (err) {
         return failure(err);
